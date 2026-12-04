@@ -1,0 +1,117 @@
+//! `SSH_SK_HELPER` replacement: runs the real ssh-sk-helper unchanged and shows
+//! the notifier while it is still running after a short delay (a touch wait).
+//!
+//! The helper talks to ssh over stdin/stdout, so this mode must never write to
+//! stdout and must keep working even when the notifier fails.
+
+use std::{
+    env,
+    os::unix::process::{ExitStatusExt, parent_id},
+    path::{Path, PathBuf},
+    process::{Command, ExitCode, ExitStatus},
+    thread,
+    time::{Duration, Instant},
+};
+
+use crate::{ancestry, notify};
+
+const DEFAULT_DELAY_MS: u64 = 400;
+
+/// Helper locations relative to an OpenSSH install prefix (Homebrew/macOS,
+/// Fedora, Debian/Ubuntu).
+const PREFIX_RELATIVE: &[&str] = &[
+    "libexec/ssh-sk-helper",
+    "libexec/openssh/ssh-sk-helper",
+    "lib/openssh/ssh-sk-helper",
+];
+
+const FALLBACKS: &[&str] = &[
+    "/opt/homebrew/opt/openssh/libexec/ssh-sk-helper",
+    "/usr/local/opt/openssh/libexec/ssh-sk-helper",
+    "/usr/libexec/ssh-sk-helper",
+    "/usr/libexec/openssh/ssh-sk-helper",
+    "/usr/lib/openssh/ssh-sk-helper",
+];
+
+pub fn run() -> ExitCode {
+    let client = parent_id();
+    let Some(real) = resolve_real_helper(Some(client)) else {
+        eprintln!("yk-nudge: cannot find the real ssh-sk-helper; set YK_NUDGE_REAL_HELPER");
+        return ExitCode::FAILURE;
+    };
+
+    let mut child = match Command::new(&real).args(env::args_os().skip(1)).spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("yk-nudge: cannot run {}: {e}", real.display());
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let shown_at = Instant::now() + delay();
+    let mut notifier = None;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(_) => break child.wait().ok(),
+        }
+        // The stock helper keeps the key blinking after ssh is gone (Ctrl-C);
+        // stop it as soon as the client disappears.
+        if parent_id() != client {
+            let _ = child.kill();
+            break child.wait().ok();
+        }
+        if notifier.is_none() && Instant::now() >= shown_at {
+            notifier = Some(notify::show(&ancestry::describe(client)).ok());
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+
+    if let Some(Some(mut n)) = notifier {
+        let _ = n.kill();
+        let _ = n.wait();
+    }
+    status.map_or(ExitCode::FAILURE, exit_code)
+}
+
+fn delay() -> Duration {
+    let ms = env::var("YK_NUDGE_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(DEFAULT_DELAY_MS);
+    Duration::from_millis(ms)
+}
+
+fn exit_code(status: ExitStatus) -> ExitCode {
+    match (status.code(), status.signal()) {
+        (Some(c), _) => ExitCode::from(c as u8),
+        (None, Some(sig)) => ExitCode::from(128u8.wrapping_add(sig as u8)),
+        _ => ExitCode::FAILURE,
+    }
+}
+
+/// Picks the helper that belongs to the calling OpenSSH install. The
+/// ssh <-> helper protocol is versioned, so a Homebrew `ssh` must get the
+/// Homebrew helper and `/usr/bin/ssh` the system one.
+pub fn resolve_real_helper(client: Option<u32>) -> Option<PathBuf> {
+    let me = env::current_exe().ok().and_then(|p| p.canonicalize().ok());
+    let usable = |p: &Path| {
+        p.is_file() && p.canonicalize().ok().is_some_and(|c| Some(&c) != me.as_ref())
+    };
+
+    if let Some(p) = env::var_os("YK_NUDGE_REAL_HELPER").map(PathBuf::from) {
+        return usable(&p).then_some(p);
+    }
+
+    let from_client = client
+        .and_then(ancestry::executable_of)
+        .and_then(|exe| exe.canonicalize().ok())
+        .and_then(|exe| Some(exe.parent()?.parent()?.to_path_buf()))
+        .into_iter()
+        .flat_map(|prefix| PREFIX_RELATIVE.iter().map(move |rel| prefix.join(rel)));
+
+    from_client
+        .chain(FALLBACKS.iter().map(PathBuf::from))
+        .find(|p| usable(p))
+}
