@@ -42,14 +42,20 @@ fn doctor() -> ExitCode {
     let overlay = notify::backend_description();
     println!(
         "real ssh-sk-helper: {}",
-        helper.as_deref().map_or("NOT FOUND".into(), |p| p.display().to_string())
+        helper
+            .as_deref()
+            .map_or("NOT FOUND".into(), |p| p.display().to_string())
     );
     println!("notifier:           {overlay}");
     println!(
         "SSH_SK_HELPER:      {}",
         env::var("SSH_SK_HELPER").unwrap_or_else(|_| "<unset>".into())
     );
-    if helper.is_some() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if helper.is_some() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 fn test_overlay(secs: u64) -> ExitCode {

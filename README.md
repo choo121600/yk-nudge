@@ -1,5 +1,10 @@
 # yk-nudge
 
+[![CI](https://github.com/choo121600/yk-nudge/actions/workflows/ci.yml/badge.svg)](https://github.com/choo121600/yk-nudge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/choo121600/yk-nudge)](https://github.com/choo121600/yk-nudge/releases)
+[![crates.io](https://img.shields.io/crates/v/yk-nudge)](https://crates.io/crates/yk-nudge)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Flashes the screen when a YubiKey (FIDO2 / `ed25519-sk`, `ecdsa-sk` SSH keys) is waiting for a touch, and shows which command asked for it — `git push`, `git commit` (SSH signing), `ssh host`, ….
 
 ## How it works
@@ -8,7 +13,7 @@ OpenSSH runs every security-key operation through `ssh-sk-helper`, and lets you 
 
 This covers both `ssh`/`git push` and `ssh-keygen -Y sign` (git commit signing), which ignores `SSH_ASKPASS`.
 
-- macOS: a click-through red border on every screen with a card naming the command (`yk-nudge-overlay`, AppKit). The pulse is disabled under Reduce Motion.
+- macOS: a click-through red border on every screen with a card naming the command (an AppKit overlay embedded in the binary). The pulse is disabled under Reduce Motion.
 - Linux: a critical `notify-send` notification.
 
 ## Install
@@ -25,7 +30,18 @@ Add to your shell rc:
 export SSH_SK_HELPER="$(brew --prefix)/bin/yk-nudge-sk-helper"
 ```
 
-From source (needs Rust, and `swiftc` from the Xcode Command Line Tools on macOS):
+With Cargo (on macOS, building needs `swiftc` from the Xcode Command Line Tools):
+
+```sh
+cargo binstall yk-nudge     # prebuilt release binary
+cargo install yk-nudge      # or build from source
+ln -s yk-nudge ~/.cargo/bin/yk-nudge-sk-helper
+export SSH_SK_HELPER="$HOME/.cargo/bin/yk-nudge-sk-helper"
+```
+
+From a release archive: download `yk-nudge-v<version>-<target>.tar.gz` from [Releases](https://github.com/choo121600/yk-nudge/releases), [verify it](SECURITY.md#verifying-a-release), put `yk-nudge` on your `PATH`, and create the `yk-nudge-sk-helper` symlink as above. Linux binaries are static and run on any distribution. The macOS binary is universal but not notarized, so Gatekeeper blocks a browser download until you run `xattr -d com.apple.quarantine yk-nudge`; Homebrew and Cargo installs are unaffected.
+
+From a checkout:
 
 ```sh
 make install                # PREFIX defaults to ~/.local
@@ -39,7 +55,7 @@ yk-nudge doctor             # resolved real helper, notifier backend, SSH_SK_HEL
 yk-nudge test 3             # show the notice for 3 seconds
 ```
 
-To remove, `brew uninstall yk-nudge` or `make uninstall`, and drop the `SSH_SK_HELPER` export.
+To remove, `brew uninstall yk-nudge`, `cargo uninstall yk-nudge`, or `make uninstall`, drop the `SSH_SK_HELPER` export, and on macOS delete `~/Library/Caches/yk-nudge`.
 
 ## Configuration
 
@@ -47,7 +63,7 @@ To remove, `brew uninstall yk-nudge` or `make uninstall`, and drop the `SSH_SK_H
 | --- | --- | --- |
 | `YK_NUDGE_DELAY_MS` | `400` | How long the helper may run before the notice appears |
 | `YK_NUDGE_REAL_HELPER` | auto | Path of the real `ssh-sk-helper` |
-| `YK_NUDGE_OVERLAY` | next to `yk-nudge` | Path of the macOS overlay binary |
+| `YK_NUDGE_OVERLAY` | embedded | Path of a macOS overlay binary to use instead of the embedded one |
 
 By default the real helper is the one shipped with the calling `ssh` (Homebrew `ssh` uses Homebrew's helper, `/usr/bin/ssh` uses `/usr/libexec/ssh-sk-helper`); the helper protocol is version-specific, so mixing them fails.
 
@@ -56,3 +72,8 @@ By default the real helper is the one shipped with the calling `ssh` (Homebrew `
 - If the client is interrupted (Ctrl-C), the wrapper stops the helper immediately so the key does not keep blinking and the device is free for the next command.
 - Apple's `/usr/bin/ssh` needs `SecurityKeyProvider` configured to use FIDO keys at all; Homebrew OpenSSH works out of the box.
 - GPG card and PIV touches are not detected.
+- On macOS the embedded overlay is written to `~/Library/Caches/yk-nudge/` on first use and reused while its bytes match.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability and how to verify release archives (checksums, build provenance, signed tags). Changes are listed in [CHANGELOG.md](CHANGELOG.md).

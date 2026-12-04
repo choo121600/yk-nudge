@@ -25,7 +25,9 @@ pub fn describe(client_pid: u32) -> Prompt {
     let mut chain = Vec::new();
     let mut pid = client_pid;
     while pid > 1 && chain.len() < MAX_DEPTH {
-        let Some((ppid, proc_)) = inspect(pid) else { break };
+        let Some((ppid, proc_)) = inspect(pid) else {
+            break;
+        };
         chain.push(proc_);
         pid = ppid;
     }
@@ -35,7 +37,10 @@ pub fn describe(client_pid: u32) -> Prompt {
 /// `chain[0]` is the ssh tool; later entries are its ancestors.
 fn pick(chain: &[Proc]) -> Prompt {
     let Some(client) = chain.first() else {
-        return Prompt { headline: "ssh".into(), detail: None };
+        return Prompt {
+            headline: "ssh".into(),
+            detail: None,
+        };
     };
     for p in &chain[1..] {
         if SSH_TOOLS.contains(&p.name.as_str()) {
@@ -47,21 +52,37 @@ fn pick(chain: &[Proc]) -> Prompt {
             }
             break; // interactive shell: the ssh tool itself is what the user typed
         }
-        return Prompt { headline: p.command.clone(), detail: Some(client.command.clone()) };
+        return Prompt {
+            headline: p.command.clone(),
+            detail: Some(client.command.clone()),
+        };
     }
-    Prompt { headline: client.command.clone(), detail: None }
+    Prompt {
+        headline: client.command.clone(),
+        detail: None,
+    }
 }
 
 fn inspect(pid: u32) -> Option<(u32, Proc)> {
     let pid_s = pid.to_string();
     let ps = |field: &str| -> Option<String> {
-        let out = Command::new("ps").args(["-o", field, "-p", &pid_s]).output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        let out = Command::new("ps")
+            .args(["-o", field, "-p", &pid_s])
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
     };
     let ppid = ps("ppid=")?.parse().ok()?;
     let comm = ps("comm=")?;
     let command = ps("command=")?;
-    let name = comm.rsplit('/').next().unwrap_or(&comm).trim_start_matches('-').to_string();
+    let name = comm
+        .rsplit('/')
+        .next()
+        .unwrap_or(&comm)
+        .trim_start_matches('-')
+        .to_string();
     Some((ppid, Proc { name, command }))
 }
 
@@ -87,7 +108,10 @@ mod tests {
     use super::*;
 
     fn p(name: &str, command: &str) -> Proc {
-        Proc { name: name.into(), command: command.into() }
+        Proc {
+            name: name.into(),
+            command: command.into(),
+        }
     }
 
     #[test]
@@ -108,8 +132,18 @@ mod tests {
 
     #[test]
     fn ssh_typed_in_interactive_shell_is_the_headline() {
-        let chain = [p("ssh", "ssh crow"), p("zsh", "-zsh"), p("login", "login -pf me")];
-        assert_eq!(pick(&chain), Prompt { headline: "ssh crow".into(), detail: None });
+        let chain = [
+            p("ssh", "ssh crow"),
+            p("zsh", "-zsh"),
+            p("login", "login -pf me"),
+        ];
+        assert_eq!(
+            pick(&chain),
+            Prompt {
+                headline: "ssh crow".into(),
+                detail: None
+            }
+        );
     }
 
     #[test]

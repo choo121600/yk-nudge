@@ -3,25 +3,21 @@ BIN := target/release
 
 .PHONY: build test install uninstall clean
 
+# On macOS, build.rs compiles macos/overlay.swift and embeds it in yk-nudge.
 build:
-	cargo build --release
-ifeq ($(shell uname -s),Darwin)
-	swiftc -O -o $(BIN)/yk-nudge-overlay macos/overlay.swift
-endif
+	cargo build --release --locked
 
 test:
-	cargo test
+	cargo test --locked
 
 install: build
 	install -d $(PREFIX)/bin
 	install -m 755 $(BIN)/yk-nudge $(PREFIX)/bin/yk-nudge
-ifeq ($(shell uname -s),Darwin)
-	install -m 755 $(BIN)/yk-nudge-overlay $(PREFIX)/bin/yk-nudge-overlay
-endif
 	ln -sf yk-nudge $(PREFIX)/bin/yk-nudge-sk-helper
 
 uninstall:
-	rm -f $(PREFIX)/bin/yk-nudge $(PREFIX)/bin/yk-nudge-overlay $(PREFIX)/bin/yk-nudge-sk-helper
+	rm -f $(PREFIX)/bin/yk-nudge $(PREFIX)/bin/yk-nudge-sk-helper
+	rm -rf $(HOME)/Library/Caches/yk-nudge
 
 clean:
 	cargo clean

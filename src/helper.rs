@@ -97,7 +97,10 @@ fn exit_code(status: ExitStatus) -> ExitCode {
 pub fn resolve_real_helper(client: Option<u32>) -> Option<PathBuf> {
     let me = env::current_exe().ok().and_then(|p| p.canonicalize().ok());
     let usable = |p: &Path| {
-        p.is_file() && p.canonicalize().ok().is_some_and(|c| Some(&c) != me.as_ref())
+        p.is_file()
+            && p.canonicalize()
+                .ok()
+                .is_some_and(|c| Some(&c) != me.as_ref())
     };
 
     if let Some(p) = env::var_os("YK_NUDGE_REAL_HELPER").map(PathBuf::from) {

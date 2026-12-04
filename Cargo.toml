@@ -1,9 +1,15 @@
 [package]
 name = "yk-nudge"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
-description = "Flash the screen when an SSH FIDO security key is waiting for a touch"
+rust-version = "1.85"
+description = "Flash the screen when an SSH FIDO security key (YubiKey) is waiting for a touch, and show which command asked"
 license = "MIT"
+repository = "https://github.com/choo121600/yk-nudge"
+readme = "README.md"
+keywords = ["yubikey", "fido", "ssh", "security-key", "notification"]
+categories = ["command-line-utilities", "authentication"]
+include = ["/src", "/macos", "/build.rs", "/README.md", "/LICENSE", "/CHANGELOG.md"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
@@ -11,3 +17,20 @@ libc = "0.2"
 [profile.release]
 strip = true
 lto = true
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.tar.gz"
+pkg-fmt = "tgz"
+bin-dir = "{ bin }{ binary-ext }"
+
+[package.metadata.binstall.overrides.aarch64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-universal-apple-darwin.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-universal-apple-darwin.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-x86_64-unknown-linux-musl.tar.gz"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-aarch64-unknown-linux-musl.tar.gz"
