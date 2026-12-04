@@ -56,7 +56,7 @@ jobs:
           lipo -create -output pkg/yk-nudge \
             target/aarch64-apple-darwin/release/yk-nudge \
             target/x86_64-apple-darwin/release/yk-nudge
-          lipo -verify_arch arm64 x86_64 pkg/yk-nudge
+          lipo pkg/yk-nudge -verify_arch arm64 x86_64
           pkg/yk-nudge doctor
       - run: ./.github/package.sh universal-apple-darwin
       - uses: actions/upload-artifact@v4
