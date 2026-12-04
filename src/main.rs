@@ -1,17 +1,20 @@
 mod ancestry;
 mod helper;
 mod notify;
+mod setup;
 
 use std::{env, path::Path, process::ExitCode, thread, time::Duration};
 
 const USAGE: &str = "\
 usage:
-  yk-nudge doctor          show which helper and overlay would be used
-  yk-nudge test [SECONDS]  show the touch overlay for SECONDS (default 3)
+  yk-nudge setup [--shell zsh|bash|fish]   set SSH_SK_HELPER in your shell startup file
+  yk-nudge setup --undo [--shell ...]      remove it again
+  yk-nudge doctor                          check the setup
+  yk-nudge test [SECONDS]                  show the touch overlay for SECONDS (default 3)
 
-Install a symlink named `yk-nudge-sk-helper` pointing at this binary and set
-SSH_SK_HELPER to it. ssh and ssh-keygen then run yk-nudge whenever a FIDO key
-is used, and yk-nudge shows the overlay while the key waits for a touch.";
+`setup` points SSH_SK_HELPER at `yk-nudge-sk-helper`, a symlink to this binary.
+ssh and ssh-keygen then run yk-nudge whenever a FIDO key is used, and yk-nudge
+shows the overlay while the key waits for a touch.";
 
 fn main() -> ExitCode {
     let argv0 = env::args_os().next().unwrap_or_default();
@@ -25,6 +28,7 @@ fn main() -> ExitCode {
 
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("setup") => setup_cmd(&args[1..]),
         Some("doctor") => doctor(),
         Some("test") => {
             let secs = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(3);
@@ -47,15 +51,70 @@ fn doctor() -> ExitCode {
             .map_or("NOT FOUND".into(), |p| p.display().to_string())
     );
     println!("notifier:           {overlay}");
+    let current = env::var_os("SSH_SK_HELPER").filter(|v| !v.is_empty());
     println!(
         "SSH_SK_HELPER:      {}",
-        env::var("SSH_SK_HELPER").unwrap_or_else(|_| "<unset>".into())
+        current
+            .as_deref()
+            .map_or("<unset>".into(), |v| v.to_string_lossy().into_owned())
     );
+    match current.as_deref().map(Path::new) {
+        Some(p) if p.file_name().is_some_and(|n| n == setup::HELPER_NAME) && p.exists() => {}
+        Some(p) if p.file_name().is_some_and(|n| n == setup::HELPER_NAME) => {
+            println!(
+                "\n{} does not exist. Fix it with:\n  yk-nudge setup",
+                p.display()
+            );
+        }
+        Some(_) => println!("\nSSH_SK_HELPER points at another helper, so yk-nudge is not used."),
+        None => match setup::detect_shell(None) {
+            Ok(sh) if setup::is_installed(sh) => {
+                println!("\nSetup is done; open a new terminal to pick it up.");
+            }
+            _ => println!("\nyk-nudge is not active yet. Enable it with:\n  yk-nudge setup"),
+        },
+    }
     if helper.is_some() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
+}
+
+fn setup_cmd(args: &[String]) -> ExitCode {
+    let mut undo = false;
+    let mut shell = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--undo" => undo = true,
+            "--shell" => match it.next() {
+                Some(s) => shell = Some(s.as_str()),
+                None => return usage_error("--shell needs a value"),
+            },
+            s if s.starts_with("--shell=") => shell = Some(&s["--shell=".len()..]),
+            other => return usage_error(&format!("unknown argument {other:?}")),
+        }
+    }
+    let result = setup::detect_shell(shell).and_then(|sh| {
+        if undo {
+            setup::uninstall(sh)
+        } else {
+            setup::install(sh)
+        }
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("yk-nudge: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn usage_error(msg: &str) -> ExitCode {
+    eprintln!("yk-nudge: {msg}\n\n{USAGE}");
+    ExitCode::from(2)
 }
 
 fn test_overlay(secs: u64) -> ExitCode {

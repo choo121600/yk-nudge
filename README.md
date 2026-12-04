@@ -22,40 +22,36 @@ With Homebrew (macOS or Linux):
 
 ```sh
 brew install choo121600/tap/yk-nudge
+yk-nudge setup
 ```
 
-Add to your shell rc:
-
-```sh
-export SSH_SK_HELPER="$(brew --prefix)/bin/yk-nudge-sk-helper"
-```
+`yk-nudge setup` adds a marked block that sets `SSH_SK_HELPER` to your shell startup file (`~/.zshrc`, `~/.bash_profile` on macOS or `~/.bashrc` elsewhere, or `~/.config/fish/conf.d/yk-nudge.fish`), creating the `yk-nudge-sk-helper` symlink if needed. Running it again is harmless; `yk-nudge setup --undo` removes the block. Pass `--shell zsh|bash|fish` to pick a shell other than `$SHELL`. Open a new terminal afterwards.
 
 With Cargo (on macOS, building needs `swiftc` from the Xcode Command Line Tools):
 
 ```sh
 cargo binstall yk-nudge     # prebuilt release binary
 cargo install yk-nudge      # or build from source
-ln -s yk-nudge ~/.cargo/bin/yk-nudge-sk-helper
-export SSH_SK_HELPER="$HOME/.cargo/bin/yk-nudge-sk-helper"
+yk-nudge setup
 ```
 
-From a release archive: download `yk-nudge-v<version>-<target>.tar.gz` from [Releases](https://github.com/choo121600/yk-nudge/releases), [verify it](SECURITY.md#verifying-a-release), put `yk-nudge` on your `PATH`, and create the `yk-nudge-sk-helper` symlink as above. Linux binaries are static and run on any distribution. The macOS binary is universal but not notarized, so Gatekeeper blocks a browser download until you run `xattr -d com.apple.quarantine yk-nudge`; Homebrew and Cargo installs are unaffected.
+From a release archive: download `yk-nudge-v<version>-<target>.tar.gz` from [Releases](https://github.com/choo121600/yk-nudge/releases), [verify it](SECURITY.md#verifying-a-release), put `yk-nudge` on your `PATH`, and run `yk-nudge setup`. Linux binaries are static and run on any distribution. The macOS binary is universal but not notarized, so Gatekeeper blocks a browser download until you run `xattr -d com.apple.quarantine yk-nudge`; Homebrew and Cargo installs are unaffected.
 
 From a checkout:
 
 ```sh
 make install                # PREFIX defaults to ~/.local
-export SSH_SK_HELPER="$HOME/.local/bin/yk-nudge-sk-helper"
+yk-nudge setup
 ```
 
 Check the setup:
 
 ```sh
-yk-nudge doctor             # resolved real helper, notifier backend, SSH_SK_HELPER
+yk-nudge doctor             # real helper, notifier, SSH_SK_HELPER, and how to fix it
 yk-nudge test 3             # show the notice for 3 seconds
 ```
 
-To remove, `brew uninstall yk-nudge`, `cargo uninstall yk-nudge`, or `make uninstall`, drop the `SSH_SK_HELPER` export, and on macOS delete `~/Library/Caches/yk-nudge`.
+To remove, run `yk-nudge setup --undo`, then `brew uninstall yk-nudge`, `cargo uninstall yk-nudge` (plus `rm ~/.cargo/bin/yk-nudge-sk-helper`), or `make uninstall`, and on macOS delete `~/Library/Caches/yk-nudge`.
 
 ## Configuration
 

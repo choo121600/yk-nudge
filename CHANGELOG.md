@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-04
+
+### Added
+
+- `yk-nudge setup` sets `SSH_SK_HELPER` in the startup file of your shell
+  (zsh, bash, or fish) inside a marked block. Running it again changes
+  nothing, and `yk-nudge setup --undo` removes the block. It creates the
+  `yk-nudge-sk-helper` symlink if it is missing, and refuses to touch a file
+  that already sets `SSH_SK_HELPER` elsewhere.
+- `yk-nudge doctor` says whether yk-nudge is active and prints the command
+  that fixes it when it is not.
+
 ## [0.2.0] - 2026-12-04
 
 ### Changed
@@ -45,7 +57,8 @@ All notable changes to this project are documented here. The format follows
 - macOS AppKit overlay and Linux `notify-send` notifier.
 - `yk-nudge doctor` and `yk-nudge test`.
 
-[Unreleased]: https://github.com/choo121600/yk-nudge/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/choo121600/yk-nudge/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/choo121600/yk-nudge/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/choo121600/yk-nudge/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/choo121600/yk-nudge/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/choo121600/yk-nudge/releases/tag/v0.1.0

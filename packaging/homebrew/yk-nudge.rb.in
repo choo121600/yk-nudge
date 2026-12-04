@@ -22,10 +22,11 @@ class YkNudge < Formula
 
   def caveats
     <<~EOS
-      To get notified when OpenSSH waits for a security key touch, add to your shell rc:
-        export SSH_SK_HELPER="#{HOMEBREW_PREFIX}/bin/yk-nudge-sk-helper"
+      To get notified when OpenSSH waits for a security key touch, run once:
+        yk-nudge setup
 
-      Then check the setup with:
+      It adds SSH_SK_HELPER to your shell startup file (undo: yk-nudge setup --undo).
+      Open a new terminal, then check with:
         yk-nudge doctor
         yk-nudge test 3
     EOS
@@ -34,5 +35,7 @@ class YkNudge < Formula
   test do
     assert_match "real ssh-sk-helper", shell_output("#{bin}/yk-nudge doctor")
     assert_predicate bin/"yk-nudge-sk-helper", :symlink?
+    system bin/"yk-nudge", "setup", "--shell", "bash"
+    assert_match "SSH_SK_HELPER=", (testpath/(OS.mac? ? ".bash_profile" : ".bashrc")).read
   end
 end
