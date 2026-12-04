@@ -13,13 +13,22 @@ This covers both `ssh`/`git push` and `ssh-keygen -Y sign` (git commit signing),
 
 ## Install
 
+With Homebrew (macOS or Linux):
+
 ```sh
-make install                # PREFIX defaults to ~/.local
+brew install choo121600/tap/yk-nudge
 ```
 
 Add to your shell rc:
 
 ```sh
+export SSH_SK_HELPER="$(brew --prefix)/bin/yk-nudge-sk-helper"
+```
+
+From source (needs Rust, and `swiftc` from the Xcode Command Line Tools on macOS):
+
+```sh
+make install                # PREFIX defaults to ~/.local
 export SSH_SK_HELPER="$HOME/.local/bin/yk-nudge-sk-helper"
 ```
 
@@ -30,7 +39,7 @@ yk-nudge doctor             # resolved real helper, notifier backend, SSH_SK_HEL
 yk-nudge test 3             # show the notice for 3 seconds
 ```
 
-`make uninstall` removes the binaries; also drop the `SSH_SK_HELPER` export.
+To remove, `brew uninstall yk-nudge` or `make uninstall`, and drop the `SSH_SK_HELPER` export.
 
 ## Configuration
 
