@@ -1,6 +1,6 @@
 [package]
 name = "yk-nudge"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Flash the screen when an SSH FIDO security key is waiting for a touch"
 license = "MIT"

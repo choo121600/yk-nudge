@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "yk-nudge ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  macos:
+    needs: create
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build universal binaries
+        run: |
+          set -eu
+          mkdir -p dist
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$t"
+          done
+          lipo -create -output dist/yk-nudge \
+            target/aarch64-apple-darwin/release/yk-nudge \
+            target/x86_64-apple-darwin/release/yk-nudge
+          for a in arm64 x86_64; do
+            swiftc -O -target "$a-apple-macos11" -o "target/overlay-$a" macos/overlay.swift
+          done
+          lipo -create -output dist/yk-nudge-overlay target/overlay-arm64 target/overlay-x86_64
+          cp README.md LICENSE dist/
+          tar -C dist -czf "yk-nudge-${GITHUB_REF_NAME}-macos-universal.tar.gz" .
+      - run: gh release upload "$GITHUB_REF_NAME" yk-nudge-*.tar.gz --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  linux:
+    needs: create
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: |
+          set -eu
+          cargo build --release --locked
+          mkdir -p dist
+          cp target/release/yk-nudge README.md LICENSE dist/
+          tar -C dist -czf "yk-nudge-${GITHUB_REF_NAME}-linux-${{ matrix.arch }}.tar.gz" .
+      - run: gh release upload "$GITHUB_REF_NAME" yk-nudge-*.tar.gz --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
