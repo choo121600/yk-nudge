@@ -188,10 +188,9 @@ fn test_overlay(secs: u64) -> ExitCode {
         detail: Some("ssh git@github.com git-receive-pack 'example/repo.git'".into()),
     };
     match notify::show(&prompt) {
-        Ok(mut child) => {
+        Ok(notice) => {
             thread::sleep(Duration::from_secs(secs));
-            let _ = child.kill();
-            let _ = child.wait();
+            notice.close();
             ExitCode::SUCCESS
         }
         Err(e) => {

@@ -120,9 +120,8 @@ pub fn run() -> ExitCode {
         }
     }
 
-    if let Some(mut n) = notifier {
-        let _ = n.kill();
-        let _ = n.wait();
+    if let Some(n) = notifier {
+        n.close();
         let timeout = env_ms("YK_NUDGE_TOUCH_TIMEOUT_MS", DEFAULT_TOUCH_TIMEOUT_MS);
         if !interrupted && started.elapsed() >= timeout {
             announce(

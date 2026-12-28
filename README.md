@@ -14,7 +14,7 @@ OpenSSH runs every security-key operation through `ssh-sk-helper`, and lets you 
 This covers both `ssh`/`git push` and `ssh-keygen -Y sign` (git commit signing), which ignores `SSH_ASKPASS`.
 
 - macOS: a click-through red border on every screen with a card naming the command (an AppKit overlay embedded in the binary). The pulse is disabled under Reduce Motion.
-- Linux: a critical `notify-send` notification.
+- Linux: a critical desktop notification, sent over D-Bus and closed when the request ends.
 
 ## Install
 
