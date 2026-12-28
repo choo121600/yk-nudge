@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `setup` for bash on macOS no longer creates a `~/.bash_profile` that hides an
+  existing `~/.bash_login` or `~/.profile`.
+
 ## [0.2.1] - 2026-12-04
 
 ### Added
