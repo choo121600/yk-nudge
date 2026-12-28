@@ -1,9 +1,6 @@
-mod ancestry;
-mod helper;
-mod notify;
-mod setup;
-
 use std::{env, path::Path, process::ExitCode, thread, time::Duration};
+
+use yk_nudge::{ancestry, helper, notify, setup};
 
 const USAGE: &str = "\
 usage:
@@ -104,7 +101,10 @@ fn setup_cmd(args: &[String]) -> ExitCode {
         }
     });
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(messages) => {
+            messages.iter().for_each(|m| println!("{m}"));
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("yk-nudge: {e}");
             ExitCode::FAILURE
