@@ -1,6 +1,8 @@
 //! The approval rules, as the settings window shows and edits them.
 
-use std::{collections::BTreeMap, env, io, path::PathBuf, process::Command};
+use std::{
+    collections::BTreeMap, env, io, os::unix::fs::MetadataExt, path::PathBuf, process::Command,
+};
 
 use serde::{Deserialize, Serialize};
 use yk_nudge::{
@@ -204,7 +206,8 @@ fn owners(login: &str, orgs: &str, clones: &BTreeMap<String, usize>) -> Vec<Owne
     orgs
 }
 
-/// Folders in the home folder, without those that macOS asks permission for.
+/// Folders in the home folder, without those that macOS asks permission for
+/// and those on another disk.
 fn roots() -> Vec<PathBuf> {
     const SKIP: &[&str] = &[
         "Applications",
@@ -220,11 +223,9 @@ fn roots() -> Vec<PathBuf> {
     let Some(home) = env::var_os("HOME") else {
         return Vec::new();
     };
-    let entries = PathBuf::from(home)
-        .read_dir()
-        .into_iter()
-        .flatten()
-        .flatten();
+    let home = PathBuf::from(home);
+    let disk = home.metadata().map(|m| m.dev()).ok();
+    let entries = home.read_dir().into_iter().flatten().flatten();
     entries
         .filter(|e| {
             let name = e.file_name();
@@ -232,6 +233,7 @@ fn roots() -> Vec<PathBuf> {
             !name.starts_with('.')
                 && !SKIP.contains(&name.as_ref())
                 && e.file_type().is_ok_and(|t| t.is_dir())
+                && e.metadata().map(|m| m.dev()).ok() == disk
         })
         .map(|e| e.path())
         .collect()

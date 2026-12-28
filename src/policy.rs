@@ -5,6 +5,7 @@
 use std::{
     collections::BTreeMap,
     io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -918,9 +919,13 @@ fn api(words: &[&str], folder: Option<&Path>) -> Found {
 }
 
 /// GitHub owners of the clones below `roots`, with how many of their
-/// repositories are cloned as `origin`.
+/// repositories are cloned as `origin`. Stays on the disk of each root, because
+/// searching a network or virtual machine mount can take minutes.
 pub fn local_owners(roots: &[PathBuf]) -> BTreeMap<String, usize> {
-    fn visit(folder: &Path, depth: usize, repos: &mut Vec<String>) {
+    fn visit(folder: &Path, disk: u64, depth: usize, repos: &mut Vec<String>) {
+        if folder.metadata().map(|m| m.dev()).ok() != Some(disk) {
+            return;
+        }
         if folder.join(".git").exists() {
             let origin = ask_git(folder, &["remote", "get-url", "origin"]);
             repos.extend(origin.and_then(|u| repo_of(&u)).map(|r| r.to_lowercase()));
@@ -933,13 +938,15 @@ pub fn local_owners(roots: &[PathBuf]) -> BTreeMap<String, usize> {
             let hidden = entry.file_name().to_string_lossy().starts_with('.');
             // `file_type` does not follow symlinks, so there are no loops.
             if !hidden && entry.file_type().is_ok_and(|t| t.is_dir()) {
-                visit(&entry.path(), depth - 1, repos);
+                visit(&entry.path(), disk, depth - 1, repos);
             }
         }
     }
     let mut repos = Vec::new();
     for root in roots {
-        visit(root, 3, &mut repos);
+        if let Ok(m) = root.metadata() {
+            visit(root, m.dev(), 3, &mut repos);
+        }
     }
     repos.sort();
     repos.dedup();
