@@ -19,8 +19,8 @@ Do not open a public issue. Expect an initial reply within 7 days.
 - The wrapper never reads, writes, or logs the helper protocol on stdin/stdout.
   It only measures how long the real `ssh-sk-helper` runs.
 - It never handles key material, PINs, or signatures.
-- It executes only the real `ssh-sk-helper` and the notifier
-  (the embedded overlay on macOS, `notify-send` on Linux).
+- While handling a request it executes only the real `ssh-sk-helper`, `ps`, and,
+  on macOS, the embedded overlay. On Linux it notifies over the session D-Bus.
 
 ## Verifying a release
 

@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- On Linux, the notification closes when the request ends. It is sent over D-Bus,
+  so `notify-send` is no longer needed.
 - `git pull` is named as such in the notice instead of as `git fetch`.
 - Looking up the requesting command no longer delays the notice.
 - Terminating the wrapper also stops the real helper.
