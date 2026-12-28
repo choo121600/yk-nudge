@@ -129,19 +129,41 @@ pub fn foreign_settings(content: &str) -> Vec<usize> {
     found
 }
 
+/// Install directories searched after PATH, which GUI apps get without the
+/// user's shell additions.
+const BIN_DIRS: &[&str] = &[
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+];
+const HOME_BIN_DIRS: &[&str] = &[".local/bin", ".cargo/bin"];
+
 /// The helper path to put in SSH_SK_HELPER: the first `yk-nudge-sk-helper`
-/// on PATH (stable across Homebrew upgrades), else a symlink next to this
-/// binary, created if missing.
-fn helper_path() -> io::Result<PathBuf> {
-    if let Some(p) = env::var_os("PATH")
+/// on PATH or in a usual install directory (stable across Homebrew upgrades),
+/// else a symlink next to the `yk-nudge` binary, created if missing.
+fn helper_path(messages: &mut Vec<String>) -> io::Result<PathBuf> {
+    let home = home()?;
+    let path = env::var_os("PATH").unwrap_or_default();
+    let dirs: Vec<PathBuf> = env::split_paths(&path)
+        .chain(BIN_DIRS.iter().map(PathBuf::from))
+        .chain(HOME_BIN_DIRS.iter().map(|d| home.join(d)))
+        .collect();
+    if let Some(p) = dirs
         .iter()
-        .flat_map(env::split_paths)
         .map(|d| d.join(HELPER_NAME))
         .find(|p| p.is_file())
     {
         return Ok(p);
     }
-    let exe = env::current_exe()?;
+    // The settings app also gets here, and must not link the helper to itself.
+    let exe = Some(env::current_exe()?)
+        .filter(|p| p.file_name().is_some_and(|n| n == "yk-nudge"))
+        .or_else(|| {
+            dirs.iter()
+                .map(|d| d.join("yk-nudge"))
+                .find(|p| p.is_file())
+        })
+        .ok_or_else(|| io::Error::other("the yk-nudge command is not installed"))?;
     let dir = exe
         .parent()
         .ok_or_else(|| io::Error::other("cannot locate the yk-nudge binary"))?;
@@ -150,7 +172,11 @@ fn helper_path() -> io::Result<PathBuf> {
         let target = exe.file_name().expect("executable has a file name");
         #[cfg(unix)]
         std::os::unix::fs::symlink(target, &link)?;
-        println!("created {} -> {}", link.display(), target.to_string_lossy());
+        messages.push(format!(
+            "created {} -> {}",
+            link.display(),
+            target.to_string_lossy()
+        ));
     }
     Ok(link)
 }
@@ -180,8 +206,10 @@ pub fn detect_shell(arg: Option<&str>) -> io::Result<Shell> {
     }
 }
 
-pub fn install(shell: Shell) -> io::Result<()> {
-    let helper = helper_path()?;
+/// Returns what was done, one message per step.
+pub fn install(shell: Shell) -> io::Result<Vec<String>> {
+    let mut messages = Vec::new();
+    let helper = helper_path(&mut messages)?;
     let rc = shell.rc_file(&home()?);
     let content = match fs::read_to_string(&rc) {
         Ok(c) => c,
@@ -198,24 +226,29 @@ pub fn install(shell: Shell) -> io::Result<()> {
         )));
     }
     match with_block(&content, &shell.export_line(&helper)) {
-        None => println!("{} is already set up", rc.display()),
+        None => messages.push(format!("{} is already set up", rc.display())),
         Some(updated) => {
             if let Some(dir) = rc.parent() {
                 fs::create_dir_all(dir)?;
             }
             fs::write(&rc, updated)?;
-            println!(
+            messages.push(format!(
                 "added SSH_SK_HELPER={} to {}",
                 helper.display(),
                 rc.display()
-            );
+            ));
         }
     }
-    println!("open a new terminal, or run: source {}", rc.display());
-    Ok(())
+    messages.push(format!(
+        "open a new terminal, or run: source {}",
+        rc.display()
+    ));
+    Ok(messages)
 }
 
-pub fn uninstall(shell: Shell) -> io::Result<()> {
+/// Returns what was done, one message per step.
+pub fn uninstall(shell: Shell) -> io::Result<Vec<String>> {
+    let mut messages = Vec::new();
     let rc = shell.rc_file(&home()?);
     let content = match fs::read_to_string(&rc) {
         Ok(c) => c,
@@ -223,22 +256,22 @@ pub fn uninstall(shell: Shell) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     match without_block(&content) {
-        None => println!("{} has no yk-nudge block", rc.display()),
+        None => messages.push(format!("{} has no yk-nudge block", rc.display())),
         Some(updated) if shell == Shell::Fish && updated.trim().is_empty() => {
             fs::remove_file(&rc)?;
-            println!("removed {}", rc.display());
+            messages.push(format!("removed {}", rc.display()));
         }
         Some(updated) => {
             fs::write(&rc, updated)?;
-            println!("removed the yk-nudge block from {}", rc.display());
+            messages.push(format!("removed the yk-nudge block from {}", rc.display()));
         }
     }
     let unset = match shell {
         Shell::Fish => "set -e SSH_SK_HELPER",
         _ => "unset SSH_SK_HELPER",
     };
-    println!("open a new terminal, or run: {unset}");
-    Ok(())
+    messages.push(format!("open a new terminal, or run: {unset}"));
+    Ok(messages)
 }
 
 /// Whether `shell`'s startup file contains the yk-nudge block.

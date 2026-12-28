@@ -101,7 +101,10 @@ fn setup_cmd(args: &[String]) -> ExitCode {
         }
     });
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(messages) => {
+            messages.iter().for_each(|m| println!("{m}"));
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("yk-nudge: {e}");
             ExitCode::FAILURE
