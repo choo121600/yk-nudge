@@ -166,33 +166,56 @@ fn repo_rules(doc: &DocumentMut) -> io::Result<Vec<RepoRule>> {
     Ok(rules)
 }
 
-/// Replaces the rule for `pattern`, or removes it, keeping the rest of the
-/// file as written. `approve` is asked first if this allows more than before.
-pub fn set_repo_rule(
-    pattern: &str,
-    rule: Option<(Preset, BTreeMap<Action, Decision>)>,
+/// Replaces all repository rules, keeping the rest of the file as written.
+/// `approve` is asked first if this allows more than before.
+pub fn set_repo_rules(
+    rules: &[RepoRule],
     approve: impl FnOnce(&str) -> io::Result<()>,
 ) -> io::Result<()> {
-    let pattern = policy::pattern(pattern)?;
     let path = path()?;
     let mut doc = read_document(&path)?;
-    let before = Config::from_document(&doc)?;
-    let summary = match &rule {
-        Some((preset, overrides)) => {
-            let mut text = format!("yk-nudge rule: {pattern} = {}", preset.name());
-            for (action, decision) in overrides {
-                text.push_str(&format!(", {} = {}", action.name(), decision.name()));
-            }
-            text
+    let original = doc.to_string();
+    if let Some(what) = replace_repo_rules(&mut doc, rules)? {
+        approve(&what)?;
+        if read_document(&path)?.to_string() != original {
+            return Err(io::Error::other(
+                "the settings file changed in the meantime; try again",
+            ));
         }
-        None => format!("yk-nudge rule: remove {pattern}"),
-    };
-    update_repo_rule(&mut doc, &pattern, rule)?;
-    let after = Config::from_document(&doc)?;
-    if policy::loosens(&before.repos, &after.repos) {
-        approve(&summary)?;
     }
     write_document(&path, &doc)
+}
+
+/// Returns what to approve, if the new rules allow more than the old ones.
+fn replace_repo_rules(doc: &mut DocumentMut, rules: &[RepoRule]) -> io::Result<Option<String>> {
+    let before = Config::from_document(doc)?.repos;
+    let named = |rules: &[RepoRule], pattern: &str| {
+        rules
+            .iter()
+            .any(|r| r.pattern.eq_ignore_ascii_case(pattern))
+    };
+    let mut changes = Vec::new();
+    for old in before.iter().filter(|r| !named(rules, &r.pattern)) {
+        update_repo_rule(doc, &old.pattern, None)?;
+        changes.push(format!("remove {}", old.pattern));
+    }
+    for (i, rule) in rules.iter().enumerate() {
+        let pattern = policy::pattern(&rule.pattern)?;
+        if named(&rules[..i], &pattern) {
+            return Err(io::Error::other(format!("two rules for {pattern}")));
+        }
+        if before.contains(rule) {
+            continue;
+        }
+        let mut change = format!("{pattern} = {}", rule.preset.name());
+        for (action, decision) in &rule.overrides {
+            change.push_str(&format!(" {}={}", action.name(), decision.name()));
+        }
+        changes.push(change);
+        update_repo_rule(doc, &pattern, Some((rule.preset, rule.overrides.clone())))?;
+    }
+    let after = Config::from_document(doc)?.repos;
+    Ok(policy::loosens(&before, &after).then(|| format!("yk-nudge rules: {}", changes.join(", "))))
 }
 
 fn update_repo_rule(
@@ -517,6 +540,41 @@ mod tests {
         assert_eq!(expand(&name), home.join("a b"));
         assert_eq!(folder_name("~").unwrap(), "~");
         assert_eq!(expand("~other/a"), Path::new("~other/a"));
+    }
+
+    #[test]
+    fn saving_rules_asks_only_when_they_allow_more() {
+        let rule = |pattern: &str, preset, overrides: &[(Action, Decision)]| RepoRule {
+            pattern: pattern.into(),
+            preset,
+            overrides: overrides.iter().copied().collect(),
+        };
+        let mut doc: DocumentMut = "# mine\nmute = [\"ssh\"]\n".parse().unwrap();
+        let internal = rule("me/*", Preset::Internal, &[]);
+        let strict = rule("me/app", Preset::Strict, &[]);
+        let both = [internal.clone(), strict.clone()];
+
+        let asked = replace_repo_rules(&mut doc, &both).unwrap();
+        let what = "yk-nudge rules: me/* = internal, me/app = strict";
+        assert_eq!(asked.as_deref(), Some(what));
+        assert_eq!(replace_repo_rules(&mut doc, &both).unwrap(), None);
+
+        let careful = rule(
+            "me/*",
+            Preset::Internal,
+            &[(Action::Merge, Decision::Touch)],
+        );
+        let tighter = [careful, strict];
+        assert_eq!(replace_repo_rules(&mut doc, &tighter).unwrap(), None);
+        assert_eq!(Config::from_document(&doc).unwrap().repos, tighter);
+        assert!(doc.to_string().starts_with("# mine\nmute = [\"ssh\"]\n"));
+
+        // Without its own rule, the strict repository falls back to `me/*`.
+        let asked = replace_repo_rules(&mut doc, &tighter[..1]).unwrap();
+        assert_eq!(asked.as_deref(), Some("yk-nudge rules: remove me/app"));
+
+        let twice = [internal.clone(), rule("ME/*", Preset::Strict, &[])];
+        assert!(replace_repo_rules(&mut doc, &twice).is_err());
     }
 
     #[test]

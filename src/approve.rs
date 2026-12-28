@@ -94,6 +94,21 @@ pub fn prompt() -> Option<Prompt> {
     })
 }
 
+/// Public key files of security keys in `~/.ssh`.
+pub fn local_keys() -> Vec<String> {
+    let mut keys: Vec<String> = config::expand("~/.ssh")
+        .read_dir()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "pub") && read_key(p).is_ok())
+        .filter_map(|p| config::folder_name(p.to_str()?).ok())
+        .collect();
+    keys.sort();
+    keys
+}
+
 pub(crate) fn read_key(path: &Path) -> io::Result<PublicKey> {
     let error = |e: String| io::Error::other(format!("{}: {e}", path.display()));
     let text = fs::read_to_string(path).map_err(|e| error(e.to_string()))?;
