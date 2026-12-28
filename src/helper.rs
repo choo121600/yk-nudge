@@ -9,8 +9,17 @@ use std::{
     os::unix::process::{ExitStatusExt, parent_id},
     path::{Path, PathBuf},
     process::{Command, ExitCode, ExitStatus},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
+};
+
+use signal_hook::{
+    consts::{SIGHUP, SIGINT, SIGTERM},
+    flag,
 };
 
 use crate::{ancestry, notify};
@@ -40,6 +49,14 @@ pub fn run() -> ExitCode {
         return ExitCode::FAILURE;
     };
 
+    // Registered before the spawn, so a signal never orphans the real helper.
+    let stop = Arc::new(AtomicBool::new(false));
+    for signal in [SIGHUP, SIGINT, SIGTERM] {
+        if let Err(e) = flag::register(signal, Arc::clone(&stop)) {
+            eprintln!("yk-nudge: cannot handle signal {signal}: {e}");
+        }
+    }
+
     let mut child = match Command::new(&real).args(env::args_os().skip(1)).spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -59,8 +76,8 @@ pub fn run() -> ExitCode {
             Err(_) => break child.wait().ok(),
         }
         // The stock helper keeps the key blinking after ssh is gone (Ctrl-C);
-        // stop it as soon as the client disappears.
-        if parent_id() != client {
+        // stop it as soon as the client disappears or the wrapper is told to.
+        if parent_id() != client || stop.load(Ordering::Relaxed) {
             let _ = child.kill();
             break child.wait().ok();
         }

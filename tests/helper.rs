@@ -6,6 +6,8 @@ use std::{
     os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Output},
+    thread,
+    time::{Duration, Instant},
 };
 
 const BIN: &str = env!("CARGO_BIN_EXE_yk-nudge");
@@ -67,4 +69,29 @@ fn notice_shows_only_for_slow_requests() {
     let (out, visible) = sign(&dir, "0");
     assert_passthrough(&out);
     assert!(!visible);
+}
+
+#[test]
+fn terminating_the_wrapper_stops_the_real_helper() {
+    let dir = sandbox("term");
+    let pid_file = dir.join("pid");
+    script(
+        &dir.join("helper"),
+        &format!("echo $$ >'{}'\nexec sleep 30\n", pid_file.display()),
+    );
+    let mut wrapper = command(&dir).arg0("yk-nudge-sk-helper").spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let helper = loop {
+        let pid = fs::read_to_string(&pid_file).unwrap_or_default();
+        if pid.ends_with('\n') {
+            break pid.trim().to_owned();
+        }
+        assert!(Instant::now() < deadline, "the helper did not start");
+        thread::sleep(Duration::from_millis(20));
+    };
+    let kill = |args: &[&str]| Command::new("kill").args(args).status().unwrap().success();
+    assert!(kill(&["-0", &helper]));
+    assert!(kill(&["-TERM", &wrapper.id().to_string()]));
+    wrapper.wait().unwrap();
+    assert!(!kill(&["-0", &helper]), "the real helper is still running");
 }
