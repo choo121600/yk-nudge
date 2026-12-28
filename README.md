@@ -103,7 +103,7 @@ yk-nudge check "gh pr merge 12 -R me/app"
 
 ## Settings app
 
-An optional window in `app/` (Tauri) checks the setup, sets it up or removes it, shows a test notice, and edits muted commands. It suggests common commands, and folders from `includeIf "gitdir:…"` in your global git config. It needs the `yk-nudge` command installed; signing and notices work without the app. It is not part of the releases yet. Build it with [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/):
+An optional window in `app/` (Tauri) checks the setup, sets it up or removes it, shows a test notice, and edits muted commands and approval rules. For the rules it suggests your GitHub account and the organizations you administer (through `gh`), and shows what the rules decide for a command you type. It suggests common commands, and folders from `includeIf "gitdir:…"` in your global git config. It needs the `yk-nudge` command installed; signing and notices work without the app. It is not part of the releases yet. Build it with [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/):
 
 ```sh
 cd app

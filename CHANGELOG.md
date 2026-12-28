@@ -23,8 +23,8 @@ All notable changes to this project are documented here. The format follows
   stored in `~/.config/yk-nudge/config.toml`.
 - On macOS, `yk-nudge setup` installs a LaunchAgent that sets `SSH_SK_HELPER`
   for apps started outside a shell, and `yk-nudge doctor` checks it.
-- An optional settings app in `app/` for setup, a test notice, and muted
-  commands. It is built from source for now.
+- An optional settings app in `app/` for setup, a test notice, muted
+  commands, and approval rules. It is built from source for now.
 
 ### Fixed
 

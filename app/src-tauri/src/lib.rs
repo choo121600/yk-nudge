@@ -1,5 +1,7 @@
 //! Settings window for yk-nudge. Signing and notices never depend on it.
 
+mod approvals;
+
 use std::{process::Command, thread, time::Duration};
 
 use serde::Serialize;
@@ -144,10 +146,13 @@ fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
 
 #[tauri::command(async)]
 fn test_notice() -> Result<(), String> {
-    let notice = notify::show(notify::TOUCH, &Prompt {
-        headline: "git push origin main".into(),
-        detail: None,
-    })
+    let notice = notify::show(
+        notify::TOUCH,
+        &Prompt {
+            headline: "git push origin main".into(),
+            detail: None,
+        },
+    )
     .map_err(|e| e.to_string())?;
     thread::sleep(TEST_NOTICE);
     notice.close();
@@ -163,7 +168,12 @@ pub fn run() {
             uninstall,
             set_muted,
             pick_folder,
-            test_notice
+            test_notice,
+            approvals::approvals,
+            approvals::save_rules,
+            approvals::set_approval_key,
+            approvals::check_command,
+            approvals::suggest_owners
         ])
         .run(tauri::generate_context!())
         .expect("error while running the settings app");
