@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Looking up the requesting command no longer delays the notice.
+- A notice that cannot be shown is reported on stderr.
 - `setup` for bash on macOS no longer creates a `~/.bash_profile` that hides an
   existing `~/.bash_login` or `~/.profile`.
 

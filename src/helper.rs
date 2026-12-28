@@ -49,6 +49,8 @@ pub fn run() -> ExitCode {
     };
 
     let shown_at = Instant::now() + delay();
+    // Looked up during the delay, so it does not hold the notice back.
+    let mut lookup = Some(thread::spawn(move || ancestry::describe(client)));
     let mut notifier = None;
     let status = loop {
         match child.try_wait() {
@@ -62,13 +64,19 @@ pub fn run() -> ExitCode {
             let _ = child.kill();
             break child.wait().ok();
         }
-        if notifier.is_none() && Instant::now() >= shown_at {
-            notifier = Some(notify::show(&ancestry::describe(client)).ok());
+        if Instant::now() >= shown_at {
+            let done = lookup.take_if(|l| l.is_finished());
+            if let Some(prompt) = done.and_then(|l| l.join().ok()) {
+                match notify::show(&prompt) {
+                    Ok(n) => notifier = Some(n),
+                    Err(e) => eprintln!("yk-nudge: cannot show the notice: {e}"),
+                }
+            }
         }
         thread::sleep(Duration::from_millis(20));
     };
 
-    if let Some(Some(mut n)) = notifier {
+    if let Some(mut n) = notifier {
         let _ = n.kill();
         let _ = n.wait();
     }
