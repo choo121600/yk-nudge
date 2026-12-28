@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Added
 
 - When the key gives up waiting for a touch, a short message says so instead of
@@ -84,7 +86,8 @@ All notable changes to this project are documented here. The format follows
 - macOS AppKit overlay and Linux `notify-send` notifier.
 - `yk-nudge doctor` and `yk-nudge test`.
 
-[Unreleased]: https://github.com/choo121600/yk-nudge/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/choo121600/yk-nudge/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/choo121600/yk-nudge/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/choo121600/yk-nudge/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/choo121600/yk-nudge/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/choo121600/yk-nudge/compare/v0.1.0...v0.1.1

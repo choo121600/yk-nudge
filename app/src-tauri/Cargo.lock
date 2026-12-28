@@ -4939,7 +4939,7 @@ dependencies = [
 
 [[package]]
 name = "yk-nudge"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "libc",
  "serde",
@@ -4950,7 +4950,7 @@ dependencies = [
 
 [[package]]
 name = "yk-nudge-settings"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "tauri",
