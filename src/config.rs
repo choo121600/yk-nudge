@@ -2,11 +2,14 @@
 //! environment variables, so GUI apps and terminals see the same settings.
 
 use std::{
+    collections::BTreeMap,
     env, fs, io,
     path::{Path, PathBuf},
 };
 
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
+
+use crate::policy::{self, Action, Decision, Preset, RepoRule};
 
 /// git options that take their value as a separate argument.
 const GIT_VALUE_OPTIONS: &[&str] = &[
@@ -26,6 +29,8 @@ pub struct Config {
     pub folders: Vec<Folder>,
     /// Public key file of the security key that approves commands.
     pub approval_key: Option<String>,
+    /// Which commands need approval, by repository.
+    pub repos: Vec<RepoRule>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -81,6 +86,7 @@ impl Config {
             mute: rules(doc.get("mute"))?,
             folders,
             approval_key,
+            repos: repo_rules(doc)?,
         })
     }
 
@@ -114,6 +120,152 @@ fn rules(item: Option<&Item>) -> io::Result<Vec<String>> {
                 .ok_or_else(invalid)
         })
         .collect()
+}
+
+fn repo_rules(doc: &DocumentMut) -> io::Result<Vec<RepoRule>> {
+    let Some(item) = doc.get("repo") else {
+        return Ok(Vec::new());
+    };
+    let tables = item
+        .as_array_of_tables()
+        .ok_or_else(|| io::Error::other("`repo` must be written as [[repo]]"))?;
+    let mut rules: Vec<RepoRule> = Vec::new();
+    for table in tables {
+        let text = |key: &str| table.get(key).and_then(Item::as_str);
+        let pattern = policy::pattern(text("match").unwrap_or_default())?;
+        if rules
+            .iter()
+            .any(|r| r.pattern.eq_ignore_ascii_case(&pattern))
+        {
+            return Err(io::Error::other(format!("two rules for {pattern}")));
+        }
+        let preset = text("preset").and_then(Preset::from_name).ok_or_else(|| {
+            io::Error::other(format!(
+                "{pattern}: `preset` must be internal, external or strict"
+            ))
+        })?;
+        let mut overrides = BTreeMap::new();
+        for (key, item) in table {
+            if matches!(key, "match" | "preset") {
+                continue;
+            }
+            // A misspelled key must not silently allow anything.
+            let action = Action::from_name(key)
+                .ok_or_else(|| io::Error::other(format!("{pattern}: unknown setting `{key}`")))?;
+            let decision = item.as_str().and_then(Decision::from_name).ok_or_else(|| {
+                io::Error::other(format!("{pattern}: `{key}` must be allow, touch or block"))
+            })?;
+            overrides.insert(action, decision);
+        }
+        rules.push(RepoRule {
+            pattern,
+            preset,
+            overrides,
+        });
+    }
+    Ok(rules)
+}
+
+/// Replaces the rule for `pattern`, or removes it, keeping the rest of the
+/// file as written. `approve` is asked first if this allows more than before.
+pub fn set_repo_rule(
+    pattern: &str,
+    rule: Option<(Preset, BTreeMap<Action, Decision>)>,
+    approve: impl FnOnce(&str) -> io::Result<()>,
+) -> io::Result<()> {
+    let pattern = policy::pattern(pattern)?;
+    let path = path()?;
+    let mut doc = read_document(&path)?;
+    let before = Config::from_document(&doc)?;
+    let summary = match &rule {
+        Some((preset, overrides)) => {
+            let mut text = format!("yk-nudge rule: {pattern} = {}", preset.name());
+            for (action, decision) in overrides {
+                text.push_str(&format!(", {} = {}", action.name(), decision.name()));
+            }
+            text
+        }
+        None => format!("yk-nudge rule: remove {pattern}"),
+    };
+    update_repo_rule(&mut doc, &pattern, rule)?;
+    let after = Config::from_document(&doc)?;
+    if policy::loosens(&before.repos, &after.repos) {
+        approve(&summary)?;
+    }
+    write_document(&path, &doc)
+}
+
+fn update_repo_rule(
+    doc: &mut DocumentMut,
+    pattern: &str,
+    rule: Option<(Preset, BTreeMap<Action, Decision>)>,
+) -> io::Result<()> {
+    let tables = doc
+        .entry("repo")
+        .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()))
+        .as_array_of_tables_mut()
+        .ok_or_else(|| io::Error::other("`repo` must be written as [[repo]]"))?;
+    let index = tables.iter().position(|t| {
+        t.get("match")
+            .and_then(Item::as_str)
+            .is_some_and(|m| m.trim().eq_ignore_ascii_case(pattern))
+    });
+    match (index, rule) {
+        (Some(i), None) => {
+            tables.remove(i);
+        }
+        (None, None) => {}
+        (index, Some((preset, overrides))) => {
+            let index = index.unwrap_or_else(|| {
+                let mut table = Table::new();
+                table.insert("match", value(pattern));
+                tables.push(table);
+                tables.len() - 1
+            });
+            let table = tables.get_mut(index).expect("index is in range");
+            table.insert("preset", value(preset.name()));
+            for action in Action::ALL {
+                match overrides.get(&action) {
+                    // Only what differs from the preset is worth writing.
+                    Some(d) if *d != preset.decide(action) => {
+                        table.insert(action.name(), value(d.name()));
+                    }
+                    _ => {
+                        table.remove(action.name());
+                    }
+                }
+            }
+        }
+    }
+    if tables.is_empty() {
+        doc.remove("repo");
+    }
+    Ok(())
+}
+
+/// Sets the key that approves commands. `approve` is asked first, with the
+/// key used so far, if there is one.
+pub fn set_approval_key(key: &str, approve: impl FnOnce(&str) -> io::Result<()>) -> io::Result<()> {
+    let key = folder_name(key)?;
+    crate::approve::read_key(&expand(&key))?;
+    let path = path()?;
+    let mut doc = read_document(&path)?;
+    let current = Config::from_document(&doc)?.approval_key;
+    if current.as_deref() == Some(key.as_str()) {
+        return Ok(());
+    }
+    if current.is_some() {
+        approve(&format!("yk-nudge rule: approve with {key}"))?;
+    }
+    doc.insert("approval_key", value(key));
+    write_document(&path, &doc)
+}
+
+fn write_document(path: &Path, doc: &DocumentMut) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, doc.to_string())
 }
 
 fn home() -> Option<PathBuf> {
@@ -208,10 +360,7 @@ pub fn set_muted(rule: &str, folder: Option<&str>, muted: bool) -> io::Result<bo
     if !update(&mut doc, rule, folder.as_deref(), muted)? {
         return Ok(false);
     }
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(&path, doc.to_string())?;
+    write_document(&path, &doc)?;
     Ok(true)
 }
 
@@ -335,6 +484,7 @@ mod tests {
                     mute: vec!["git push".into(), "git commit".into()],
                 }],
                 approval_key: None,
+                repos: Vec::new(),
             }
         );
         assert!(!update(&mut doc, "ssh", Some("/x/a"), false).unwrap());
@@ -370,13 +520,45 @@ mod tests {
     }
 
     #[test]
-    fn rejects_malformed_mute() {
+    fn repository_rules_round_trip_and_keep_the_rest() {
+        let mut doc: DocumentMut = "# mine\nmute = [\"ssh\"]\n".parse().unwrap();
+        let overrides = BTreeMap::from([
+            (Action::Merge, Decision::Touch),
+            (Action::Release, Decision::Touch), // same as the preset
+        ]);
+        update_repo_rule(&mut doc, "me/*", Some((Preset::Internal, overrides))).unwrap();
+        assert_eq!(
+            Config::from_document(&doc).unwrap().repos,
+            [RepoRule {
+                pattern: "me/*".into(),
+                preset: Preset::Internal,
+                overrides: BTreeMap::from([(Action::Merge, Decision::Touch)]),
+            }]
+        );
+        let strict = Some((Preset::Strict, BTreeMap::new()));
+        update_repo_rule(&mut doc, "ME/*", strict).unwrap();
+        let repos = Config::from_document(&doc).unwrap().repos;
+        assert_eq!(repos.len(), 1);
+        assert_eq!(repos[0].preset, Preset::Strict);
+        assert!(repos[0].overrides.is_empty());
+        update_repo_rule(&mut doc, "me/*", None).unwrap();
+        assert_eq!(doc.to_string(), "# mine\nmute = [\"ssh\"]\n");
+    }
+
+    #[test]
+    fn rejects_malformed_settings() {
         for text in [
             "mute = \"git\"",
             "mute = [1]",
             "mute = [\"\"]",
             "folder = 1",
             "approval_key = 1",
+            "[[repo]]\npreset = \"internal\"",
+            "[[repo]]\nmatch = \"me\"\npreset = \"internal\"",
+            "[[repo]]\nmatch = \"me/*\"",
+            "[[repo]]\nmatch = \"me/*\"\npreset = \"internal\"\nmerges = \"touch\"",
+            "[[repo]]\nmatch = \"me/*\"\npreset = \"internal\"\nmerge = \"ask\"",
+            "[[repo]]\nmatch = \"me/*\"\npreset = \"strict\"\n[[repo]]\nmatch = \"ME/*\"\npreset = \"internal\"",
             "approval_key = \"relative.pub\"",
             "[[folder]]\nmute = [\"git\"]",
             "[[folder]]\npath = \"relative\"",

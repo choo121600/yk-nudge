@@ -5,8 +5,8 @@ use std::{
     env,
     fs::{self, File},
     io::{self, Read, Write},
-    path::Path,
-    process::{Command, Stdio},
+    path::{Path, PathBuf},
+    process::{Command, ExitCode, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -21,7 +21,7 @@ use signal_hook::{
 };
 use ssh_key::{Algorithm, PublicKey, SshSig};
 
-use crate::{ancestry::Prompt, config};
+use crate::{ancestry::Prompt, config, helper};
 
 const NAMESPACE: &str = "yk-nudge-approve";
 /// Set for the helper of an approval: the command and folder to show.
@@ -33,6 +33,31 @@ const MAX_COMMAND_CHARS: usize = 400;
 const USER_PRESENT: u8 = 0x01;
 /// flags (u8) and counter (u32) at the end of a security key signature.
 const TRAILER_LEN: usize = 5;
+
+/// Runs `approve COMMAND`, or the helper that an approval starts, if this
+/// program was started for that. Both the command and the settings app call
+/// this first.
+pub fn dispatch() -> Option<ExitCode> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    // Told apart by the arguments too, so the variable alone cannot turn off
+    // `approve`.
+    if args.iter().all(|a| a.starts_with("-v")) && prompt().is_some() {
+        return Some(helper::run());
+    }
+    let [name, command @ ..] = &args[..] else {
+        return None;
+    };
+    if name != "approve" || command.is_empty() {
+        return None;
+    }
+    Some(match approve(&command.join(" ")) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("yk-nudge: not approved: {e}");
+            ExitCode::FAILURE
+        }
+    })
+}
 
 /// Returns once the user approved `command` with a touch.
 pub fn approve(command: &str) -> io::Result<()> {
@@ -69,7 +94,7 @@ pub fn prompt() -> Option<Prompt> {
     })
 }
 
-fn read_key(path: &Path) -> io::Result<PublicKey> {
+pub(crate) fn read_key(path: &Path) -> io::Result<PublicKey> {
     let error = |e: String| io::Error::other(format!("{}: {e}", path.display()));
     let text = fs::read_to_string(path).map_err(|e| error(e.to_string()))?;
     let key = PublicKey::from_openssh(&text).map_err(|e| error(e.to_string()))?;
@@ -79,13 +104,31 @@ fn read_key(path: &Path) -> io::Result<PublicKey> {
     }
 }
 
+/// The `ssh-keygen` on PATH, except that the one in macOS cannot use security
+/// keys. Apps started from the Dock do not have Homebrew on their PATH.
+fn ssh_keygen() -> PathBuf {
+    let on_path = env::var_os("PATH").and_then(|path| {
+        env::split_paths(&path)
+            .map(|dir| dir.join("ssh-keygen"))
+            .find(|p| p.is_file())
+    });
+    let homebrew = ["/opt/homebrew", "/usr/local"]
+        .iter()
+        .map(|prefix| Path::new(prefix).join("opt/openssh/bin/ssh-keygen"))
+        .find(|p| p.is_file());
+    on_path
+        .filter(|p| cfg!(not(target_os = "macos")) || p != Path::new("/usr/bin/ssh-keygen"))
+        .or(homebrew)
+        .unwrap_or_else(|| "ssh-keygen".into())
+}
+
 fn sign(key: &Path, challenge: &[u8], command: &str, folder: &str) -> io::Result<String> {
     // Registered before the spawn, so a signal never leaves the key waiting.
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [SIGHUP, SIGINT, SIGTERM] {
         flag::register(signal, Arc::clone(&stop))?;
     }
-    let mut child = Command::new("ssh-keygen")
+    let mut child = Command::new(ssh_keygen())
         .args(["-q", "-Y", "sign", "-n", NAMESPACE, "-f"])
         .arg(key)
         // This program again, as the helper that shows the notice.

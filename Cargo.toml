@@ -23,6 +23,7 @@ strip = true
 lto = true
 
 [dependencies]
+brush-parser = "=0.2.20"
 signal-hook = { version = "0.4.7", default-features = false }
 ssh-key = { version = "0.6", default-features = false, features = ["alloc", "ed25519", "p256"] }
 toml_edit = "0.25.22"

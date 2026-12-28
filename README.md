@@ -69,6 +69,38 @@ yk-nudge approve "gh pr merge 12" && echo approved
 
 The key signs a fresh random challenge, and the signature must prove a touch. Mute rules do not apply. This stops mistakes, not a determined bypass: a program running as you can change the hook or the settings, and a hook sees only the command text, not what a script does.
 
+### Choose which commands need approval
+
+Rules match the repository that a command changes, not the folder it runs in:
+
+```toml
+[[repo]]
+match = "me/*"
+preset = "internal"
+
+[[repo]]
+match = "me/production"
+preset = "internal"
+merge = "touch"        # differs from the preset
+```
+
+| Setting | Covers | `internal` | `external` | `strict` |
+|---|---|---|---|---|
+| `branch` | pushing a work branch | allow | allow | touch |
+| `contribute` | opening, commenting, reviewing | allow | touch | touch |
+| `merge` | merging, pushing the main branch | allow | touch | touch |
+| `force_main` | overwriting or deleting the main branch | touch | block | block |
+| `release` | releases, tags, packages, running workflows | touch | touch | touch |
+| `admin` | keys, secrets, repository settings | touch | touch | touch |
+
+`owner/name` wins over `owner/*`, and repositories without a rule are `external`. A change needs a touch if its repository cannot be determined or the settings file is broken.
+
+```sh
+yk-nudge check "gh pr merge 12 -R me/app"
+```
+
+`check` only prints the decision; connecting it to agents is up to their hooks. It understands `git push`, `gh`, and package or image publishing, also inside `sh -c`, `$(...)` and pipelines. It does not see what scripts, other programs, or commands run on another computer over `ssh` do.
+
 ## Settings app
 
 An optional window in `app/` (Tauri) checks the setup, sets it up or removes it, shows a test notice, and edits muted commands. It suggests common commands, and folders from `includeIf "gitdir:…"` in your global git config. It needs the `yk-nudge` command installed; signing and notices work without the app. It is not part of the releases yet. Build it with [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/):

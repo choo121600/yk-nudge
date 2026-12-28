@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Approval rules (`[[repo]]` in the settings file) decide by repository which
+  commands run freely, need a key touch, or are blocked. `yk-nudge check COMMAND`
+  shows the decision without running the command. Nothing enforces the rules yet.
 - `yk-nudge approve COMMAND` shows a command and exits 0 only after a security
   key touch approves it, for use in the hooks of coding agents. It needs
   `approval_key` in the settings file.
