@@ -11,8 +11,8 @@ usage:
   yk-nudge doctor                          check the setup
   yk-nudge test [SECONDS]                  show the touch overlay for SECONDS (default 3)
   yk-nudge mute                            list muted commands
-  yk-nudge mute COMMAND...                 no notice for COMMAND, e.g. `git commit`
-  yk-nudge unmute COMMAND...               show the notice for COMMAND again
+  yk-nudge mute [--in DIR] COMMAND...      no notice for COMMAND, e.g. `git commit` (only in DIR and below)
+  yk-nudge unmute [--in DIR] COMMAND...    show the notice for COMMAND again
 
 `setup` points SSH_SK_HELPER at `yk-nudge-sk-helper`, a symlink to this binary.
 ssh and ssh-keygen then run yk-nudge whenever a FIDO key is used, and yk-nudge
@@ -75,8 +75,8 @@ fn doctor() -> ExitCode {
         None => println!("GUI apps:           <unset>; fix it with: yk-nudge setup"),
     }
     match config::Config::load() {
-        Ok(c) if c.mute.is_empty() => println!("muted commands:     none"),
-        Ok(c) => println!("muted commands:     {}", c.mute.join(", ")),
+        Ok(c) if muted_lines(&c).is_empty() => println!("muted commands:     none"),
+        Ok(c) => println!("muted commands:     {}", muted_lines(&c).join(", ")),
         Err(e) => println!("muted commands:     settings ignored: {e}"),
     }
     match current.as_deref().map(Path::new) {
@@ -102,10 +102,18 @@ fn doctor() -> ExitCode {
     }
 }
 
+fn muted_lines(config: &config::Config) -> Vec<String> {
+    let in_folders = config
+        .folders
+        .iter()
+        .flat_map(|f| f.mute.iter().map(|rule| format!("{rule} (in {})", f.path)));
+    config.mute.iter().cloned().chain(in_folders).collect()
+}
+
 fn list_muted() -> ExitCode {
     match config::Config::load() {
-        Ok(c) if c.mute.is_empty() => println!("no muted commands"),
-        Ok(c) => c.mute.iter().for_each(|line| println!("{line}")),
+        Ok(c) if muted_lines(&c).is_empty() => println!("no muted commands"),
+        Ok(c) => muted_lines(&c).iter().for_each(|line| println!("{line}")),
         Err(e) => {
             eprintln!("yk-nudge: {e}");
             return ExitCode::FAILURE;
@@ -115,8 +123,13 @@ fn list_muted() -> ExitCode {
 }
 
 fn set_muted(args: &[String], muted: bool) -> ExitCode {
-    let command = args.join(" ");
-    match config::set_muted(&command, muted) {
+    let (folder, command) = match args {
+        [flag, dir, command @ ..] if flag == "--in" => (Some(dir.as_str()), command),
+        [flag] if flag == "--in" => return usage_error("--in needs a folder"),
+        command => (None, command),
+    };
+    let command = command.join(" ");
+    match config::set_muted(&command, folder, muted) {
         Ok(changed) => {
             let state = if muted { "muted" } else { "not muted" };
             let already = if changed { "" } else { "already " };

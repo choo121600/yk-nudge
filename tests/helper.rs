@@ -104,6 +104,28 @@ fn muted_command_signs_without_a_notice() {
 }
 
 #[test]
+fn folder_rule_mutes_only_requests_from_that_folder() {
+    let dir = sandbox("folder");
+    assert!(sign(&dir, "3").1);
+    let headline = fs::read_to_string(dir.join("shown")).unwrap();
+    let program = headline.split_whitespace().next().unwrap();
+    let program = program.rsplit('/').next().unwrap();
+    let mute = |folder: &Path| {
+        let mut c = command(&dir);
+        c.args(["mute", "--in"]).arg(folder).arg(program);
+        assert!(c.status().unwrap().success());
+    };
+
+    mute(&dir);
+    assert!(sign(&dir, "3").1, "muted outside the folder");
+    // The requesting process is this test, which runs in the package folder.
+    mute(Path::new(env!("CARGO_MANIFEST_DIR")));
+    let (out, visible) = sign(&dir, "3");
+    assert_passthrough(&out);
+    assert!(!visible);
+}
+
+#[test]
 fn terminating_the_wrapper_stops_the_real_helper() {
     let dir = sandbox("term");
     let pid_file = dir.join("pid");

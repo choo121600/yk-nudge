@@ -21,6 +21,8 @@ pub struct Request {
     pub prompt: Prompt,
     /// The commands behind it: `git pull` also runs `git fetch`.
     pub commands: Vec<String>,
+    /// Where the ssh tool runs; git starts it at the top of the work tree.
+    pub folder: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +47,7 @@ pub fn describe(client_pid: u32) -> Request {
             .iter()
             .map(|p| p.command.clone())
             .collect(),
+        folder: folder_of(client_pid),
     }
 }
 
@@ -112,6 +115,38 @@ pub fn executable_of(pid: u32) -> Option<PathBuf> {
     }
     buf.truncate(n as usize);
     Some(PathBuf::from(OsString::from_vec(buf)))
+}
+
+#[cfg(target_os = "macos")]
+fn folder_of(pid: u32) -> Option<PathBuf> {
+    use std::{
+        ffi::{CStr, OsStr},
+        mem,
+        os::unix::ffi::OsStrExt,
+    };
+    let size = mem::size_of::<libc::proc_vnodepathinfo>() as i32;
+    // SAFETY: the struct is plain data, and the kernel writes at most `size`
+    // bytes with a NUL-terminated path.
+    unsafe {
+        let mut info: libc::proc_vnodepathinfo = mem::zeroed();
+        let n = libc::proc_pidinfo(
+            pid as i32,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        );
+        if n != size {
+            return None;
+        }
+        let path = CStr::from_ptr((&raw const info.pvi_cdir.vip_path).cast());
+        (!path.is_empty()).then(|| OsStr::from_bytes(path.to_bytes()).into())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn folder_of(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
 #[cfg(target_os = "linux")]
@@ -182,6 +217,12 @@ mod tests {
         ];
         assert_eq!(pick(&chain).headline, "git pull origin main");
         assert_eq!(requesters(&chain), 1..3);
+    }
+
+    #[test]
+    fn folder_of_this_process() {
+        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(folder_of(std::process::id()), Some(here));
     }
 
     #[test]
