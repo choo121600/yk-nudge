@@ -1,6 +1,6 @@
 // yk-nudge-overlay: click-through, non-activating screen overlay shown while a
 // security key waits for a touch.
-// Usage: yk-nudge-overlay HEADLINE [DETAIL [TITLE SECONDS]]
+// Usage: yk-nudge-overlay HEADLINE [DETAIL [TITLE [SECONDS]]]
 // Exits on SIGTERM, when its parent (the sk-helper wrapper) goes away, or
 // after a safety timeout. With SECONDS it outlives its parent and exits after
 // that time instead.
@@ -45,6 +45,10 @@ func makeCard() -> NSView {
 
     let title = label(titleText, font: .systemFont(ofSize: 20, weight: .semibold), color: .white)
     let command = label(headline, font: .monospacedSystemFont(ofSize: 14, weight: .medium), color: .white)
+    // Long commands wrap, so an approval shows all of what it approves.
+    command.maximumNumberOfLines = 0
+    command.lineBreakMode = .byCharWrapping
+    command.preferredMaxLayoutWidth = 640
     var rows: [NSView] = [title, command]
     if !detail.isEmpty, detail != headline {
         rows.append(label(detail, font: .monospacedSystemFont(ofSize: 12, weight: .regular), color: .secondaryLabelColor))

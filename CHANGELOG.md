@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `yk-nudge approve COMMAND` shows a command and exits 0 only after a security
+  key touch approves it, for use in the hooks of coding agents. It needs
+  `approval_key` in the settings file.
 - When the key gives up waiting for a touch, a short message says so instead of
   the notice just disappearing.
 - When a request fails at once because the key is still busy with an interrupted

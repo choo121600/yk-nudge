@@ -24,6 +24,8 @@ pub struct Config {
     pub mute: Vec<String>,
     /// Commands muted only in some folders, on top of `mute`.
     pub folders: Vec<Folder>,
+    /// Public key file of the security key that approves commands.
+    pub approval_key: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,9 +64,23 @@ impl Config {
                 })
                 .collect::<io::Result<_>>()?,
         };
+        let approval_key = doc
+            .get("approval_key")
+            .map(|item| {
+                item.as_str()
+                    .filter(|p| expand(p).is_absolute())
+                    .map(str::to_owned)
+                    .ok_or_else(|| {
+                        io::Error::other(
+                            "`approval_key` must be a path that is absolute or starts with ~/",
+                        )
+                    })
+            })
+            .transpose()?;
         Ok(Self {
             mute: rules(doc.get("mute"))?,
             folders,
+            approval_key,
         })
     }
 
@@ -106,7 +122,7 @@ fn home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn expand(path: &str) -> PathBuf {
+pub(crate) fn expand(path: &str) -> PathBuf {
     match (path.strip_prefix('~'), home()) {
         (Some(""), Some(home)) => home,
         (Some(rest), Some(home)) if rest.starts_with('/') => home.join(&rest[1..]),
@@ -318,6 +334,7 @@ mod tests {
                     path: "/x/a".into(),
                     mute: vec!["git push".into(), "git commit".into()],
                 }],
+                approval_key: None,
             }
         );
         assert!(!update(&mut doc, "ssh", Some("/x/a"), false).unwrap());
@@ -359,6 +376,8 @@ mod tests {
             "mute = [1]",
             "mute = [\"\"]",
             "folder = 1",
+            "approval_key = 1",
+            "approval_key = \"relative.pub\"",
             "[[folder]]\nmute = [\"git\"]",
             "[[folder]]\npath = \"relative\"",
         ] {

@@ -1,6 +1,7 @@
 //! Shared by the `yk-nudge` command and the settings app in `app/`.
 
 pub mod ancestry;
+pub mod approve;
 mod busy;
 pub mod config;
 pub mod helper;

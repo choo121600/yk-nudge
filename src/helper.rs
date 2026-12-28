@@ -22,7 +22,7 @@ use signal_hook::{
     flag,
 };
 
-use crate::{ancestry, busy, config::Config, notify};
+use crate::{ancestry, approve, busy, config::Config, notify};
 
 const DEFAULT_DELAY_MS: u64 = 400;
 
@@ -70,10 +70,22 @@ pub fn run() -> ExitCode {
     };
 
     let started = Instant::now();
-    let shown_at = started + env_ms("YK_NUDGE_DELAY_MS", DEFAULT_DELAY_MS);
+    let approval = approve::prompt().is_some();
+    // An approval is shown at once, so no touch comes before the notice.
+    let delay = if approval {
+        Duration::ZERO
+    } else {
+        env_ms("YK_NUDGE_DELAY_MS", DEFAULT_DELAY_MS)
+    };
+    let shown_at = started + delay;
     // Looked up during the delay, so it does not hold the notice back.
     let mut lookup = Some(thread::spawn(move || prompt_for(client)));
     let mut notifier = None;
+    let title = if approval {
+        "Touch your security key to approve"
+    } else {
+        notify::TOUCH
+    };
     let mut abandoned = false;
     let status = loop {
         match child.try_wait() {
@@ -91,9 +103,16 @@ pub fn run() -> ExitCode {
         if Instant::now() >= shown_at {
             let done = lookup.take_if(|l| l.is_finished());
             if let Some(prompt) = done.and_then(|l| l.join().ok()).flatten() {
-                match notify::show(&prompt) {
+                match notify::show(title, &prompt) {
                     Ok(n) => notifier = Some(n),
-                    Err(e) => eprintln!("yk-nudge: cannot show the notice: {e}"),
+                    Err(e) => {
+                        eprintln!("yk-nudge: cannot show the notice: {e}");
+                        // Nobody can approve what they cannot see.
+                        if approval {
+                            let _ = child.kill();
+                            break child.wait().ok();
+                        }
+                    }
                 }
             }
         }
@@ -141,7 +160,11 @@ fn announce(title: &str, text: &str) {
 
 /// The notice to show for `client`, or `None` if the user muted its command.
 /// Broken settings mute nothing.
+/// Approvals cannot be muted.
 fn prompt_for(client: u32) -> Option<ancestry::Prompt> {
+    if let Some(prompt) = approve::prompt() {
+        return Some(prompt);
+    }
     let request = ancestry::describe(client);
     let config = Config::load().unwrap_or_else(|e| {
         eprintln!("yk-nudge: ignoring settings: {e}");
