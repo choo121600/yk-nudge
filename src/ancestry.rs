@@ -102,7 +102,24 @@ fn inspect(pid: u32) -> Option<(u32, Proc)> {
         .unwrap_or(&comm)
         .trim_start_matches('-')
         .to_string();
+    let command = without_directory(&comm, &command);
     Some((ppid, Proc { name, command }))
+}
+
+/// `command` with its program named without the directory. `comm` is the
+/// program's path on macOS, where it may contain spaces, and its bare name on
+/// Linux.
+fn without_directory(comm: &str, command: &str) -> String {
+    let program = if command
+        .strip_prefix(comm)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    {
+        comm
+    } else {
+        command.split(' ').next().unwrap_or(command)
+    };
+    let directory = program.rfind('/').map_or(0, |i| i + 1);
+    command[directory..].to_owned()
 }
 
 #[cfg(target_os = "macos")]
@@ -217,6 +234,19 @@ mod tests {
         ];
         assert_eq!(pick(&chain).headline, "git pull origin main");
         assert_eq!(requesters(&chain), 1..3);
+    }
+
+    #[test]
+    fn programs_are_named_without_their_directory() {
+        for (comm, command, expected) in [
+            ("/usr/bin/git", "/usr/bin/git add /a/b", "git add /a/b"),
+            ("/My Apps/git", "/My Apps/git push", "git push"),
+            ("git", "/usr/bin/git push", "git push"),
+            ("git", "git push /a/b", "git push /a/b"),
+            ("-zsh", "-zsh", "-zsh"),
+        ] {
+            assert_eq!(without_directory(comm, command), expected);
+        }
     }
 
     #[test]

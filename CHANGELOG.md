@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The notice names programs without their directory, so a long path no longer
+  hides the command.
 - On Linux, the notification closes when the request ends. It is sent over D-Bus,
   so `notify-send` is no longer needed.
 - `git pull` is named as such in the notice instead of as `git fetch`.
