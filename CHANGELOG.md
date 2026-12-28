@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- On macOS, `yk-nudge setup` installs a LaunchAgent that sets `SSH_SK_HELPER`
+  for apps started outside a shell, and `yk-nudge doctor` checks it.
+
 ### Fixed
 
 - `git pull` is named as such in the notice instead of as `git fetch`.

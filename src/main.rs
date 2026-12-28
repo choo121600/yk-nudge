@@ -1,5 +1,7 @@
 use std::{env, path::Path, process::ExitCode, thread, time::Duration};
 
+#[cfg(target_os = "macos")]
+use yk_nudge::launchd;
 use yk_nudge::{ancestry, helper, notify, setup};
 
 const USAGE: &str = "\
@@ -55,6 +57,17 @@ fn doctor() -> ExitCode {
             .as_deref()
             .map_or("<unset>".into(), |v| v.to_string_lossy().into_owned())
     );
+    #[cfg(target_os = "macos")]
+    match launchd::current() {
+        Some(p) if launchd::is_ours(&p) && p.exists() => {
+            println!("GUI apps:           {}", p.display());
+        }
+        Some(p) => println!(
+            "GUI apps:           {} (not a working yk-nudge helper)",
+            p.display()
+        ),
+        None => println!("GUI apps:           <unset>; fix it with: yk-nudge setup"),
+    }
     match current.as_deref().map(Path::new) {
         Some(p) if p.file_name().is_some_and(|n| n == setup::HELPER_NAME) && p.exists() => {}
         Some(p) if p.file_name().is_some_and(|n| n == setup::HELPER_NAME) => {

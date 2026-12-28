@@ -25,7 +25,7 @@ brew install choo121600/tap/yk-nudge
 yk-nudge setup
 ```
 
-`yk-nudge setup` adds a marked block that sets `SSH_SK_HELPER` to your shell startup file (`~/.zshrc`, `~/.bash_profile` on macOS or `~/.bashrc` elsewhere, or `~/.config/fish/conf.d/yk-nudge.fish`), creating the `yk-nudge-sk-helper` symlink if needed. Running it again is harmless; `yk-nudge setup --undo` removes the block. Pass `--shell zsh|bash|fish` to pick a shell other than `$SHELL`. Open a new terminal afterwards.
+`yk-nudge setup` adds a marked block that sets `SSH_SK_HELPER` to your shell startup file (`~/.zshrc`, `~/.bash_profile` on macOS or `~/.bashrc` elsewhere, or `~/.config/fish/conf.d/yk-nudge.fish`), creating the `yk-nudge-sk-helper` symlink if needed. With bash on macOS, an existing `~/.bash_login` or `~/.profile` is used when there is no `~/.bash_profile`. On macOS it also installs a LaunchAgent that sets `SSH_SK_HELPER` for apps started from the Dock or Spotlight; restart open IDEs and git clients afterwards. Running it again is harmless; `yk-nudge setup --undo` removes both. Pass `--shell zsh|bash|fish` to pick a shell other than `$SHELL`. Open a new terminal afterwards.
 
 With Cargo (on macOS, building needs `swiftc` from the Xcode Command Line Tools):
 

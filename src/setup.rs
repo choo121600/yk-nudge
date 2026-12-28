@@ -239,6 +239,8 @@ pub fn install(shell: Shell) -> io::Result<Vec<String>> {
             ));
         }
     }
+    #[cfg(target_os = "macos")]
+    messages.extend(crate::launchd::install(&home()?, &helper)?);
     messages.push(format!(
         "open a new terminal, or run: source {}",
         rc.display()
@@ -266,6 +268,8 @@ pub fn uninstall(shell: Shell) -> io::Result<Vec<String>> {
             messages.push(format!("removed the yk-nudge block from {}", rc.display()));
         }
     }
+    #[cfg(target_os = "macos")]
+    messages.extend(crate::launchd::uninstall(&home()?)?);
     let unset = match shell {
         Shell::Fish => "set -e SSH_SK_HELPER",
         _ => "unset SSH_SK_HELPER",
