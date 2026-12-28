@@ -108,7 +108,7 @@ fn prompt_for(client: u32) -> Option<ancestry::Prompt> {
         eprintln!("yk-nudge: ignoring settings: {e}");
         Config::default()
     });
-    let muted = config.is_muted(&request.commands);
+    let muted = config.is_muted(&request.commands, request.folder.as_deref());
     (!muted).then_some(request.prompt)
 }
 

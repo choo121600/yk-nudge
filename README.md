@@ -61,13 +61,22 @@ Every command shows the notice unless you mute it:
 yk-nudge mute git commit    # no notice for git commit
 yk-nudge mute               # list muted commands
 yk-nudge unmute git commit
+
+yk-nudge mute --in ~/OpenSource git commit     # only in this folder and below
+yk-nudge unmute --in ~/OpenSource git commit
 ```
 
 A rule matches the leading words of the command named in the notice, so `git` mutes all of git and `git commit` only commits. Directories (`/usr/bin/git`) and git's global options (`git -C dir commit`) are ignored. Muting hides only the notice; the key still waits for a touch. Rules are stored in `~/.config/yk-nudge/config.toml` (or under `$XDG_CONFIG_HOME`):
 
 ```toml
+mute = ["git fetch"]
+
+[[folder]]
+path = "~/OpenSource"
 mute = ["git commit"]
 ```
+
+Folder rules add to the general ones; they cannot turn a notice back on. The folder is where `ssh` or `ssh-keygen` runs, which for git is the top of the work tree.
 
 Environment variables:
 
