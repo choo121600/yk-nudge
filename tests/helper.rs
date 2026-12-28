@@ -126,6 +126,27 @@ fn folder_rule_mutes_only_requests_from_that_folder() {
 }
 
 #[test]
+fn a_request_that_outlasts_the_key_is_explained() {
+    let dir = sandbox("timeout");
+    let run = |timeout_ms: &str| {
+        fs::write(dir.join("shown"), "").unwrap();
+        let status = command(&dir)
+            .arg0("yk-nudge-sk-helper")
+            .env("HELPER_SECS", "3")
+            .env("YK_NUDGE_TOUCH_TIMEOUT_MS", timeout_ms)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(7));
+        // The message is shown by a process that outlives the wrapper.
+        thread::sleep(Duration::from_secs(1));
+        fs::read_to_string(dir.join("shown")).unwrap()
+    };
+    assert!(run("2000").contains("run the command again"));
+    assert!(!run("60000").contains("run the command again"));
+}
+
+#[test]
 fn terminating_the_wrapper_stops_the_real_helper() {
     let dir = sandbox("term");
     let pid_file = dir.join("pid");

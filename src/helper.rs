@@ -26,6 +26,10 @@ use crate::{ancestry, config::Config, notify};
 
 const DEFAULT_DELAY_MS: u64 = 400;
 
+/// Requests this long most likely ended because the key gave up: a YubiKey
+/// does so after about 29 seconds. The helper's exit status does not tell.
+const DEFAULT_TOUCH_TIMEOUT_MS: u64 = 28_000;
+
 /// Helper locations relative to an OpenSSH install prefix (Homebrew/macOS,
 /// Fedora, Debian/Ubuntu).
 const PREFIX_RELATIVE: &[&str] = &[
@@ -65,10 +69,12 @@ pub fn run() -> ExitCode {
         }
     };
 
-    let shown_at = Instant::now() + delay();
+    let started = Instant::now();
+    let shown_at = started + env_ms("YK_NUDGE_DELAY_MS", DEFAULT_DELAY_MS);
     // Looked up during the delay, so it does not hold the notice back.
     let mut lookup = Some(thread::spawn(move || prompt_for(client)));
     let mut notifier = None;
+    let mut abandoned = false;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -78,6 +84,7 @@ pub fn run() -> ExitCode {
         // The stock helper keeps the key blinking after ssh is gone (Ctrl-C);
         // stop it as soon as the client disappears or the wrapper is told to.
         if parent_id() != client || stop.load(Ordering::Relaxed) {
+            abandoned = true;
             let _ = child.kill();
             break child.wait().ok();
         }
@@ -96,6 +103,16 @@ pub fn run() -> ExitCode {
     if let Some(mut n) = notifier {
         let _ = n.kill();
         let _ = n.wait();
+        let timeout = env_ms("YK_NUDGE_TOUCH_TIMEOUT_MS", DEFAULT_TOUCH_TIMEOUT_MS);
+        if !abandoned && started.elapsed() >= timeout {
+            let shown = notify::announce(
+                "The security key stopped waiting",
+                "If you did not touch it, run the command again",
+            );
+            if let Err(e) = shown {
+                eprintln!("yk-nudge: cannot show the notice: {e}");
+            }
+        }
     }
     status.map_or(ExitCode::FAILURE, exit_code)
 }
@@ -112,11 +129,11 @@ fn prompt_for(client: u32) -> Option<ancestry::Prompt> {
     (!muted).then_some(request.prompt)
 }
 
-fn delay() -> Duration {
-    let ms = env::var("YK_NUDGE_DELAY_MS")
+fn env_ms(name: &str, default: u64) -> Duration {
+    let ms = env::var(name)
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(DEFAULT_DELAY_MS);
+        .unwrap_or(default);
     Duration::from_millis(ms)
 }
 
