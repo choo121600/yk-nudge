@@ -25,6 +25,17 @@ jobs:
       - run: make build
       - run: cargo package --locked
 
+  app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: app
+      - run: bun run tauri build --bundles app -- --locked
+        working-directory: app
+
   msrv:
     runs-on: ubuntu-latest
     steps:
