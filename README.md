@@ -55,6 +55,22 @@ To remove, run `yk-nudge setup --undo`, then `brew uninstall yk-nudge`, `cargo u
 
 ## Configuration
 
+Every command shows the notice unless you mute it:
+
+```sh
+yk-nudge mute git commit    # no notice for git commit
+yk-nudge mute               # list muted commands
+yk-nudge unmute git commit
+```
+
+A rule matches the leading words of the command named in the notice, so `git` mutes all of git and `git commit` only commits. Directories (`/usr/bin/git`) and git's global options (`git -C dir commit`) are ignored. Muting hides only the notice; the key still waits for a touch. Rules are stored in `~/.config/yk-nudge/config.toml` (or under `$XDG_CONFIG_HOME`):
+
+```toml
+mute = ["git commit"]
+```
+
+Environment variables:
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `YK_NUDGE_DELAY_MS` | `400` | How long the helper may run before the notice appears |

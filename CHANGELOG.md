@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `yk-nudge mute COMMAND` and `yk-nudge unmute COMMAND` choose which commands
+  show the notice. Rules are stored in `~/.config/yk-nudge/config.toml`.
 - On macOS, `yk-nudge setup` installs a LaunchAgent that sets `SSH_SK_HELPER`
   for apps started outside a shell, and `yk-nudge doctor` checks it.
 
