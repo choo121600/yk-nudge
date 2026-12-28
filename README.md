@@ -67,6 +67,7 @@ By default the real helper is the one shipped with the calling `ssh` (Homebrew `
 
 - If the client is interrupted (Ctrl-C), the wrapper stops the helper immediately so the key does not keep blinking and the device is free for the next command.
 - Apple's `/usr/bin/ssh` needs `SecurityKeyProvider` configured to use FIDO keys at all; Homebrew OpenSSH works out of the box.
+- The notice closes when the helper exits, which includes the key giving up without a touch (about 29 seconds on the YubiKey tested). `ssh` then reports the failure; run the command again.
 - GPG card and PIV touches are not detected.
 - On macOS the embedded overlay is written to `~/Library/Caches/yk-nudge/` on first use and reused while its bytes match.
 
