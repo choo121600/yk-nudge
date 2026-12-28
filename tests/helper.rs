@@ -32,6 +32,7 @@ fn script(path: &Path, body: &str) {
 fn command(dir: &Path) -> Command {
     let mut c = Command::new(BIN);
     c.env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
         .env("YK_NUDGE_REAL_HELPER", dir.join("helper"))
         .env("YK_NUDGE_OVERLAY", dir.join("overlay"))
         .env("SHOWN", dir.join("shown"));
@@ -123,6 +124,64 @@ fn folder_rule_mutes_only_requests_from_that_folder() {
     let (out, visible) = sign(&dir, "3");
     assert_passthrough(&out);
     assert!(!visible);
+}
+
+#[test]
+fn a_request_that_outlasts_the_key_is_explained() {
+    let dir = sandbox("timeout");
+    let run = |timeout_ms: &str| {
+        fs::write(dir.join("shown"), "").unwrap();
+        let status = command(&dir)
+            .arg0("yk-nudge-sk-helper")
+            .env("HELPER_SECS", "3")
+            .env("YK_NUDGE_TOUCH_TIMEOUT_MS", timeout_ms)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(7));
+        // The message is shown by a process that outlives the wrapper.
+        thread::sleep(Duration::from_secs(1));
+        fs::read_to_string(dir.join("shown")).unwrap()
+    };
+    assert!(run("2000").contains("run the command again"));
+    assert!(!run("60000").contains("run the command again"));
+}
+
+#[test]
+fn a_refusal_after_an_interrupted_request_is_explained() {
+    let dir = sandbox("busy");
+    let shown = dir.join("shown");
+    let refused = || {
+        let (out, _) = sign(&dir, "0");
+        assert_passthrough(&out);
+        // The message is shown by a process that outlives the wrapper.
+        thread::sleep(Duration::from_secs(1));
+        fs::read_to_string(&shown).unwrap()
+    };
+    assert_eq!(refused(), "");
+
+    fs::write(&shown, "").unwrap();
+    let mut wrapper = command(&dir)
+        .arg0("yk-nudge-sk-helper")
+        .env("HELPER_SECS", "30")
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while fs::read_to_string(&shown).unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "no notice");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let pid = wrapper.id().to_string();
+    assert!(
+        Command::new("kill")
+            .args(["-INT", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    wrapper.wait().unwrap();
+
+    assert!(refused().contains("try again in"));
 }
 
 #[test]

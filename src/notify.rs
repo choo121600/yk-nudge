@@ -1,15 +1,26 @@
-//! Platform notifiers. The returned child is killed when the touch wait ends.
+//! Platform notifiers. The returned notice is closed when the touch wait ends.
 //! Notifier stdio is always detached so it never holds the ssh <-> helper pipe.
 
-use std::{
-    io,
-    process::{Child, Command, Stdio},
-};
+use std::io;
+#[cfg(target_os = "macos")]
+use std::process::{Child, Command, Stdio};
 
 use crate::ancestry::Prompt;
 
+/// A notice on screen.
 #[cfg(target_os = "macos")]
-pub fn show(prompt: &Prompt) -> io::Result<Child> {
+pub struct Notice(Child);
+
+#[cfg(target_os = "macos")]
+impl Notice {
+    pub fn close(mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn show(prompt: &Prompt) -> io::Result<Notice> {
     Command::new(overlay_path()?)
         .arg(&prompt.headline)
         .arg(prompt.detail.as_deref().unwrap_or(""))
@@ -17,6 +28,19 @@ pub fn show(prompt: &Prompt) -> io::Result<Child> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
+        .map(Notice)
+}
+
+/// Shows a message that closes by itself and outlives this process.
+#[cfg(target_os = "macos")]
+pub fn announce(title: &str, text: &str) -> io::Result<()> {
+    Command::new(overlay_path()?)
+        .args([text, "", title, "5"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
 }
 
 #[cfg(target_os = "macos")]
@@ -85,31 +109,86 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-/// Desktop notification via libnotify. It cannot be withdrawn when the touch
-/// completes, so it is transient and expires on its own.
+/// A notification on screen, and the connection that can close it.
 #[cfg(target_os = "linux")]
-pub fn show(prompt: &Prompt) -> io::Result<Child> {
+pub struct Notice {
+    bus: zbus::blocking::Connection,
+    id: u32,
+}
+
+#[cfg(target_os = "linux")]
+impl Notice {
+    pub fn close(self) {
+        // Fails if the user already dismissed it.
+        let _ = call(&self.bus, "CloseNotification", &(self.id,));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn call<B>(bus: &zbus::blocking::Connection, method: &str, body: &B) -> zbus::Result<zbus::Message>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType,
+{
+    const NAME: &str = "org.freedesktop.Notifications";
+    bus.call_method(
+        Some(NAME),
+        "/org/freedesktop/Notifications",
+        Some(NAME),
+        method,
+        body,
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn notify(title: &str, text: &str, urgency: u8, expire_ms: i32) -> zbus::Result<Notice> {
+    use std::{collections::HashMap, time::Duration};
+    use zbus::zvariant::Value;
+
+    // The wrapper waits for these calls, so a stuck desktop must not hold up
+    // signing for long.
+    let bus = zbus::blocking::connection::Builder::session()?
+        .method_timeout(Duration::from_secs(1))
+        .build()?;
+    let hints = HashMap::from([
+        ("urgency", Value::from(urgency)),
+        ("transient", Value::from(true)),
+    ]);
+    let actions: &[&str] = &[];
+    let body = (
+        "yk-nudge",
+        0u32,
+        "dialog-password",
+        title,
+        text,
+        actions,
+        hints,
+        expire_ms,
+    );
+    let id = call(&bus, "Notify", &body)?.body().deserialize()?;
+    Ok(Notice { bus, id })
+}
+
+/// Desktop notification. It expires after the key's own timeout in case the
+/// wrapper is killed before it can close it.
+#[cfg(target_os = "linux")]
+pub fn show(prompt: &Prompt) -> io::Result<Notice> {
     let mut body = prompt.headline.clone();
     if let Some(d) = &prompt.detail {
         body.push('\n');
         body.push_str(d);
     }
-    Command::new("notify-send")
-        .args([
-            "--app-name=yk-nudge",
-            "--urgency=critical",
-            "--expire-time=15000",
-        ])
-        .args(["--hint=int:transient:1", "--icon=dialog-password"])
-        .arg("Touch your security key")
-        .arg(body)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+    notify("Touch your security key", &body, 2, 30_000).map_err(io::Error::other)
+}
+
+/// Shows a message that closes by itself and outlives this process.
+#[cfg(target_os = "linux")]
+pub fn announce(title: &str, text: &str) -> io::Result<()> {
+    notify(title, text, 1, 5_000)
+        .map(drop)
+        .map_err(io::Error::other)
 }
 
 #[cfg(target_os = "linux")]
 pub fn backend_description() -> String {
-    "notify-send (libnotify)".into()
+    "desktop notifications (D-Bus)".into()
 }

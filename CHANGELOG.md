@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- When the key gives up waiting for a touch, a short message says so instead of
+  the notice just disappearing.
+- When a request fails at once because the key is still busy with an interrupted
+  one, a short message says how long to wait.
 - `yk-nudge mute COMMAND` and `yk-nudge unmute COMMAND` choose which commands
   show the notice, everywhere or with `--in DIR` only in one folder. Rules are
   stored in `~/.config/yk-nudge/config.toml`.
@@ -20,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 
 - The notice names programs without their directory, so a long path no longer
   hides the command.
+- On Linux, the notification closes when the request ends. It is sent over D-Bus,
+  so `notify-send` is no longer needed.
 - `git pull` is named as such in the notice instead of as `git fetch`.
 - Looking up the requesting command no longer delays the notice.
 - Terminating the wrapper also stops the real helper.

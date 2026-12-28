@@ -144,14 +144,13 @@ fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
 
 #[tauri::command(async)]
 fn test_notice() -> Result<(), String> {
-    let mut notice = notify::show(&Prompt {
+    let notice = notify::show(&Prompt {
         headline: "git push origin main".into(),
         detail: None,
     })
     .map_err(|e| e.to_string())?;
     thread::sleep(TEST_NOTICE);
-    let _ = notice.kill();
-    let _ = notice.wait();
+    notice.close();
     Ok(())
 }
 
