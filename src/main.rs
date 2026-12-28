@@ -1,9 +1,6 @@
-mod ancestry;
-mod helper;
-mod notify;
-mod setup;
-
 use std::{env, path::Path, process::ExitCode, thread, time::Duration};
+
+use yk_nudge::{ancestry, helper, notify, setup};
 
 const USAGE: &str = "\
 usage:
