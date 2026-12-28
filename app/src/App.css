@@ -101,6 +101,10 @@ code {
   border-bottom: 1px solid var(--line);
 }
 
+.row.only {
+  border-bottom: 0;
+}
+
 .row > button {
   flex: none;
 }
@@ -218,4 +222,96 @@ input:focus-visible {
 .error {
   color: var(--danger);
   overflow-wrap: anywhere;
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.rule {
+  border-bottom: 1px solid var(--line);
+}
+
+.rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 16px;
+}
+
+.rule-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.decisions {
+  padding: 0 16px 12px;
+}
+
+.decisions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 4px 0;
+}
+
+.more summary {
+  padding: 12px 16px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.more summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.save {
+  border-top: 1px solid var(--line);
+}
+
+.save-text {
+  flex: 1 1 200px;
+  color: var(--muted);
+}
+
+.folder {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outcome {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.outcome li {
+  margin-top: 8px;
+}
+
+.decision {
+  font-weight: 600;
+  color: var(--ok);
+}
+
+.decision.touch {
+  color: var(--warn);
+}
+
+.decision.block {
+  color: var(--danger);
 }

@@ -2,7 +2,7 @@ use std::{env, path::Path, process::ExitCode, thread, time::Duration};
 
 #[cfg(target_os = "macos")]
 use yk_nudge::launchd;
-use yk_nudge::{ancestry, approve, config, helper, notify, setup};
+use yk_nudge::{ancestry, approve, config, helper, notify, policy, setup};
 
 const USAGE: &str = "\
 usage:
@@ -14,6 +14,7 @@ usage:
   yk-nudge mute [--in DIR] COMMAND...      no notice for COMMAND, e.g. `git commit` (only in DIR and below)
   yk-nudge unmute [--in DIR] COMMAND...    show the notice for COMMAND again
   yk-nudge approve COMMAND                 exit 0 only after a key touch approves COMMAND
+  yk-nudge check [--in DIR] COMMAND        say what the approval rules decide, without running COMMAND
 
 `setup` points SSH_SK_HELPER at `yk-nudge-sk-helper`, a symlink to this binary.
 ssh and ssh-keygen then run yk-nudge whenever a FIDO key is used, and yk-nudge
@@ -29,15 +30,12 @@ fn main() -> ExitCode {
         return helper::run();
     }
 
-    let args: Vec<String> = env::args().skip(1).collect();
-    // `approve` runs this program as its own helper. Told apart by the
-    // arguments too, so the variable alone cannot turn off `approve`.
-    let verbosity_only = args.iter().all(|a| a.starts_with("-v"));
-    if verbosity_only && approve::prompt().is_some() {
-        return helper::run();
+    if let Some(code) = approve::dispatch() {
+        return code;
     }
+    let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("approve") if args.len() > 1 => approve_cmd(&args[1..].join(" ")),
+        Some("check") => check_cmd(&args[1..]),
         Some("setup") => setup_cmd(&args[1..]),
         Some("doctor") => doctor(),
         Some("mute") if args.len() == 1 => list_muted(),
@@ -54,14 +52,37 @@ fn main() -> ExitCode {
     }
 }
 
-fn approve_cmd(command: &str) -> ExitCode {
-    match approve::approve(command) {
-        Ok(()) => ExitCode::SUCCESS,
+fn check_cmd(args: &[String]) -> ExitCode {
+    let (folder, command) = match args {
+        [flag, dir, command @ ..] if flag == "--in" => (Ok(dir.into()), command),
+        command => (env::current_dir(), command),
+    };
+    let folder = match folder.and_then(|f: std::path::PathBuf| f.canonicalize()) {
+        Ok(f) => f,
         Err(e) => {
-            eprintln!("yk-nudge: not approved: {e}");
-            ExitCode::FAILURE
+            eprintln!("yk-nudge: cannot use the folder: {e}");
+            return ExitCode::FAILURE;
         }
+    };
+    if command.is_empty() {
+        return usage_error("check needs a command");
     }
+    let check = policy::check(&command.join(" "), &folder);
+    println!("{}", check.decision.name());
+    if check.findings.is_empty() {
+        println!("  no change that the rules cover");
+    }
+    for f in &check.findings {
+        println!(
+            "  {}: {} in {}\n    {} by {}",
+            f.command,
+            f.action.label(),
+            f.repo.as_deref().unwrap_or("an unknown repository"),
+            f.decision.name(),
+            f.reason
+        );
+    }
+    ExitCode::SUCCESS
 }
 
 fn doctor() -> ExitCode {
