@@ -104,6 +104,7 @@ By default the real helper is the one shipped with the calling `ssh` (Homebrew `
 - If the client is interrupted (Ctrl-C), the wrapper stops the helper immediately so the key does not keep blinking and the device is free for the next command.
 - Apple's `/usr/bin/ssh` needs `SecurityKeyProvider` configured to use FIDO keys at all; Homebrew OpenSSH works out of the box.
 - A key gives up without a touch after a while (about 29 seconds on the YubiKey tested). yk-nudge then says that the key stopped waiting; run the command again. It goes by the time alone, so a touch in the last second gets the same message.
+- After Ctrl-C during a touch wait, the key stays busy until its own timeout and new requests fail with `device not found`. yk-nudge cannot cancel the old request, but it says how long to wait.
 - GPG card and PIV touches are not detected.
 - On macOS the embedded overlay is written to `~/Library/Caches/yk-nudge/` on first use and reused while its bytes match.
 
