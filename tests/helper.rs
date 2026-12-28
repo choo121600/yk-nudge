@@ -31,7 +31,8 @@ fn script(path: &Path, body: &str) {
 
 fn command(dir: &Path) -> Command {
     let mut c = Command::new(BIN);
-    c.env("YK_NUDGE_REAL_HELPER", dir.join("helper"))
+    c.env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("YK_NUDGE_REAL_HELPER", dir.join("helper"))
         .env("YK_NUDGE_OVERLAY", dir.join("overlay"))
         .env("SHOWN", dir.join("shown"));
     c
@@ -72,6 +73,37 @@ fn notice_shows_only_for_slow_requests() {
 }
 
 #[test]
+fn muted_command_signs_without_a_notice() {
+    let dir = sandbox("mute");
+    // The requesting command is whichever ancestor the wrapper names.
+    let (_, visible) = sign(&dir, "3");
+    assert!(visible);
+    let headline = fs::read_to_string(dir.join("shown")).unwrap();
+    let program = headline.split_whitespace().next().unwrap();
+    let program = program.rsplit('/').next().unwrap();
+
+    assert!(
+        command(&dir)
+            .args(["mute", program])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (out, visible) = sign(&dir, "3");
+    assert_passthrough(&out);
+    assert!(!visible);
+
+    assert!(
+        command(&dir)
+            .args(["unmute", program])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(sign(&dir, "3").1);
+}
+
+#[test]
 fn terminating_the_wrapper_stops_the_real_helper() {
     let dir = sandbox("term");
     let pid_file = dir.join("pid");
@@ -94,4 +126,16 @@ fn terminating_the_wrapper_stops_the_real_helper() {
     assert!(kill(&["-TERM", &wrapper.id().to_string()]));
     wrapper.wait().unwrap();
     assert!(!kill(&["-0", &helper]), "the real helper is still running");
+}
+
+#[test]
+fn broken_settings_do_not_break_signing_or_hide_the_notice() {
+    let dir = sandbox("broken");
+    let config = dir.join("config/yk-nudge");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("config.toml"), "mute = [").unwrap();
+    let (out, visible) = sign(&dir, "3");
+    assert_passthrough(&out);
+    assert!(visible);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("ignoring settings"));
 }

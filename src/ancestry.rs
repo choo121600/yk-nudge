@@ -15,13 +15,21 @@ pub struct Prompt {
     pub detail: Option<String>,
 }
 
+/// A security key request, as mute rules see it.
+#[derive(Debug)]
+pub struct Request {
+    pub prompt: Prompt,
+    /// The commands behind it: `git pull` also runs `git fetch`.
+    pub commands: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Proc {
     pub name: String,
     pub command: String,
 }
 
-pub fn describe(client_pid: u32) -> Prompt {
+pub fn describe(client_pid: u32) -> Request {
     let mut chain = Vec::new();
     let mut pid = client_pid;
     while pid > 1 && chain.len() < MAX_DEPTH {
@@ -31,7 +39,13 @@ pub fn describe(client_pid: u32) -> Prompt {
         chain.push(proc_);
         pid = ppid;
     }
-    pick(&chain)
+    Request {
+        prompt: pick(&chain),
+        commands: chain[requesters(&chain)]
+            .iter()
+            .map(|p| p.command.clone())
+            .collect(),
+    }
 }
 
 /// `chain[0]` is the ssh tool; later entries are its ancestors.

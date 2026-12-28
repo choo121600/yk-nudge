@@ -22,7 +22,7 @@ use signal_hook::{
     flag,
 };
 
-use crate::{ancestry, notify};
+use crate::{ancestry, config::Config, notify};
 
 const DEFAULT_DELAY_MS: u64 = 400;
 
@@ -67,7 +67,7 @@ pub fn run() -> ExitCode {
 
     let shown_at = Instant::now() + delay();
     // Looked up during the delay, so it does not hold the notice back.
-    let mut lookup = Some(thread::spawn(move || ancestry::describe(client)));
+    let mut lookup = Some(thread::spawn(move || prompt_for(client)));
     let mut notifier = None;
     let status = loop {
         match child.try_wait() {
@@ -83,7 +83,7 @@ pub fn run() -> ExitCode {
         }
         if Instant::now() >= shown_at {
             let done = lookup.take_if(|l| l.is_finished());
-            if let Some(prompt) = done.and_then(|l| l.join().ok()) {
+            if let Some(prompt) = done.and_then(|l| l.join().ok()).flatten() {
                 match notify::show(&prompt) {
                     Ok(n) => notifier = Some(n),
                     Err(e) => eprintln!("yk-nudge: cannot show the notice: {e}"),
@@ -98,6 +98,18 @@ pub fn run() -> ExitCode {
         let _ = n.wait();
     }
     status.map_or(ExitCode::FAILURE, exit_code)
+}
+
+/// The notice to show for `client`, or `None` if the user muted its command.
+/// Broken settings mute nothing.
+fn prompt_for(client: u32) -> Option<ancestry::Prompt> {
+    let request = ancestry::describe(client);
+    let config = Config::load().unwrap_or_else(|e| {
+        eprintln!("yk-nudge: ignoring settings: {e}");
+        Config::default()
+    });
+    let muted = config.is_muted(&request.commands);
+    (!muted).then_some(request.prompt)
 }
 
 fn delay() -> Duration {

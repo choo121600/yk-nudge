@@ -2,7 +2,7 @@ use std::{env, path::Path, process::ExitCode, thread, time::Duration};
 
 #[cfg(target_os = "macos")]
 use yk_nudge::launchd;
-use yk_nudge::{ancestry, helper, notify, setup};
+use yk_nudge::{ancestry, config, helper, notify, setup};
 
 const USAGE: &str = "\
 usage:
@@ -10,6 +10,9 @@ usage:
   yk-nudge setup --undo [--shell ...]      remove it again
   yk-nudge doctor                          check the setup
   yk-nudge test [SECONDS]                  show the touch overlay for SECONDS (default 3)
+  yk-nudge mute                            list muted commands
+  yk-nudge mute COMMAND...                 no notice for COMMAND, e.g. `git commit`
+  yk-nudge unmute COMMAND...               show the notice for COMMAND again
 
 `setup` points SSH_SK_HELPER at `yk-nudge-sk-helper`, a symlink to this binary.
 ssh and ssh-keygen then run yk-nudge whenever a FIDO key is used, and yk-nudge
@@ -29,6 +32,9 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("setup") => setup_cmd(&args[1..]),
         Some("doctor") => doctor(),
+        Some("mute") if args.len() == 1 => list_muted(),
+        Some("mute") => set_muted(&args[1..], true),
+        Some("unmute") if args.len() > 1 => set_muted(&args[1..], false),
         Some("test") => {
             let secs = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(3);
             test_overlay(secs)
@@ -68,6 +74,11 @@ fn doctor() -> ExitCode {
         ),
         None => println!("GUI apps:           <unset>; fix it with: yk-nudge setup"),
     }
+    match config::Config::load() {
+        Ok(c) if c.mute.is_empty() => println!("muted commands:     none"),
+        Ok(c) => println!("muted commands:     {}", c.mute.join(", ")),
+        Err(e) => println!("muted commands:     settings ignored: {e}"),
+    }
     match current.as_deref().map(Path::new) {
         Some(p) if p.file_name().is_some_and(|n| n == setup::HELPER_NAME) && p.exists() => {}
         Some(p) if p.file_name().is_some_and(|n| n == setup::HELPER_NAME) => {
@@ -88,6 +99,34 @@ fn doctor() -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+fn list_muted() -> ExitCode {
+    match config::Config::load() {
+        Ok(c) if c.mute.is_empty() => println!("no muted commands"),
+        Ok(c) => c.mute.iter().for_each(|line| println!("{line}")),
+        Err(e) => {
+            eprintln!("yk-nudge: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn set_muted(args: &[String], muted: bool) -> ExitCode {
+    let command = args.join(" ");
+    match config::set_muted(&command, muted) {
+        Ok(changed) => {
+            let state = if muted { "muted" } else { "not muted" };
+            let already = if changed { "" } else { "already " };
+            println!("{command}: {already}{state}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("yk-nudge: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
 
