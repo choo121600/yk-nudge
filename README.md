@@ -53,6 +53,16 @@ yk-nudge test 3             # show the notice for 3 seconds
 
 To remove, run `yk-nudge setup --undo`, then `brew uninstall yk-nudge`, `cargo uninstall yk-nudge` (plus `rm ~/.cargo/bin/yk-nudge-sk-helper`), or `make uninstall`, and on macOS delete `~/Library/Caches/yk-nudge`.
 
+## Settings app
+
+An optional window in `app/` (Tauri) checks the setup, sets it up or removes it, shows a test notice, and edits muted commands. It suggests common commands, and folders from `includeIf "gitdir:…"` in your global git config. It needs the `yk-nudge` command installed; signing and notices work without the app. It is not part of the releases yet. Build it with [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/):
+
+```sh
+cd app
+bun install
+bun run tauri build
+```
+
 ## Configuration
 
 Every command shows the notice unless you mute it:
