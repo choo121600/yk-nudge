@@ -19,6 +19,18 @@ pub fn show(prompt: &Prompt) -> io::Result<Child> {
         .spawn()
 }
 
+/// Shows a message that closes by itself and outlives this process.
+#[cfg(target_os = "macos")]
+pub fn announce(title: &str, text: &str) -> io::Result<()> {
+    Command::new(overlay_path()?)
+        .args([text, "", title, "5"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
+}
+
 #[cfg(target_os = "macos")]
 pub fn backend_description() -> String {
     match overlay_path() {
@@ -107,6 +119,20 @@ pub fn show(prompt: &Prompt) -> io::Result<Child> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
+}
+
+/// Shows a message that closes by itself and outlives this process.
+#[cfg(target_os = "linux")]
+pub fn announce(title: &str, text: &str) -> io::Result<()> {
+    Command::new("notify-send")
+        .args(["--app-name=yk-nudge", "--expire-time=5000"])
+        .args(["--hint=int:transient:1", "--icon=dialog-password"])
+        .args([title, text])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
 }
 
 #[cfg(target_os = "linux")]

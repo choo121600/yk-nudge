@@ -1,15 +1,19 @@
 // yk-nudge-overlay: click-through, non-activating screen overlay shown while a
-// security key waits for a touch. Usage: yk-nudge-overlay HEADLINE [DETAIL]
+// security key waits for a touch.
+// Usage: yk-nudge-overlay HEADLINE [DETAIL [TITLE SECONDS]]
 // Exits on SIGTERM, when its parent (the sk-helper wrapper) goes away, or
-// after a safety timeout.
+// after a safety timeout. With SECONDS it outlives its parent and exits after
+// that time instead.
 
 import AppKit
 
 let arguments = CommandLine.arguments
 let headline = arguments.count > 1 ? arguments[1] : "Security key request"
 let detail = arguments.count > 2 ? arguments[2] : ""
+let titleText = arguments.count > 3 ? arguments[3] : "Touch your security key"
+let fixedDuration = arguments.count > 4 ? TimeInterval(arguments[4]) : nil
 let parentPID = getppid()
-let safetyTimeout: TimeInterval = 90
+let timeout: TimeInterval = fixedDuration ?? 90
 
 func label(_ text: String, font: NSFont, color: NSColor) -> NSTextField {
     let field = NSTextField(labelWithString: text)
@@ -39,7 +43,7 @@ func makeCard() -> NSView {
         .withSymbolConfiguration(config)
     icon.contentTintColor = .systemRed
 
-    let title = label("Touch your security key", font: .systemFont(ofSize: 20, weight: .semibold), color: .white)
+    let title = label(titleText, font: .systemFont(ofSize: 20, weight: .semibold), color: .white)
     let command = label(headline, font: .monospacedSystemFont(ofSize: 14, weight: .medium), color: .white)
     var rows: [NSView] = [title, command]
     if !detail.isEmpty, detail != headline {
@@ -119,7 +123,8 @@ windows.forEach { $0.orderFrontRegardless() }
 
 let started = Date()
 Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
-    if getppid() != parentPID || Date().timeIntervalSince(started) > safetyTimeout {
+    let orphaned = fixedDuration == nil && getppid() != parentPID
+    if orphaned || Date().timeIntervalSince(started) > timeout {
         exit(0)
     }
 }

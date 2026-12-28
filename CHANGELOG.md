@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- When the key gives up waiting for a touch, a short message says so instead of
+  the notice just disappearing.
 - `yk-nudge mute COMMAND` and `yk-nudge unmute COMMAND` choose which commands
   show the notice, everywhere or with `--in DIR` only in one folder. Rules are
   stored in `~/.config/yk-nudge/config.toml`.

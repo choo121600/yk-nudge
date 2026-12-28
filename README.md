@@ -93,6 +93,7 @@ Environment variables:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `YK_NUDGE_DELAY_MS` | `400` | How long the helper may run before the notice appears |
+| `YK_NUDGE_TOUCH_TIMEOUT_MS` | `28000` | A request that ran at least this long is reported as given up by the key |
 | `YK_NUDGE_REAL_HELPER` | auto | Path of the real `ssh-sk-helper` |
 | `YK_NUDGE_OVERLAY` | embedded | Path of a macOS overlay binary to use instead of the embedded one |
 
@@ -102,7 +103,7 @@ By default the real helper is the one shipped with the calling `ssh` (Homebrew `
 
 - If the client is interrupted (Ctrl-C), the wrapper stops the helper immediately so the key does not keep blinking and the device is free for the next command.
 - Apple's `/usr/bin/ssh` needs `SecurityKeyProvider` configured to use FIDO keys at all; Homebrew OpenSSH works out of the box.
-- The notice closes when the helper exits, which includes the key giving up without a touch (about 29 seconds on the YubiKey tested). `ssh` then reports the failure; run the command again.
+- A key gives up without a touch after a while (about 29 seconds on the YubiKey tested). yk-nudge then says that the key stopped waiting; run the command again. It goes by the time alone, so a touch in the last second gets the same message.
 - GPG card and PIV touches are not detected.
 - On macOS the embedded overlay is written to `~/Library/Caches/yk-nudge/` on first use and reused while its bytes match.
 
