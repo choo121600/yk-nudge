@@ -2,5 +2,7 @@
 
 pub mod ancestry;
 pub mod helper;
+#[cfg(target_os = "macos")]
+pub mod launchd;
 pub mod notify;
 pub mod setup;

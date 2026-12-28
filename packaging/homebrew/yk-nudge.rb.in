@@ -25,7 +25,8 @@ class YkNudge < Formula
       To get notified when OpenSSH waits for a security key touch, run once:
         yk-nudge setup
 
-      It adds SSH_SK_HELPER to your shell startup file (undo: yk-nudge setup --undo).
+      It adds SSH_SK_HELPER to your shell startup file and, on macOS, installs a
+      LaunchAgent that sets it for GUI apps (undo: yk-nudge setup --undo).
       Open a new terminal, then check with:
         yk-nudge doctor
         yk-nudge test 3
@@ -35,7 +36,10 @@ class YkNudge < Formula
   test do
     assert_match "real ssh-sk-helper", shell_output("#{bin}/yk-nudge doctor")
     assert_predicate bin/"yk-nudge-sk-helper", :symlink?
-    system bin/"yk-nudge", "setup", "--shell", "bash"
-    assert_match "SSH_SK_HELPER=", (testpath/(OS.mac? ? ".bash_profile" : ".bashrc")).read
+    # On macOS, setup changes the login session, which the test must not do.
+    if OS.linux?
+      system bin/"yk-nudge", "setup", "--shell", "bash"
+      assert_match "SSH_SK_HELPER=", (testpath/".bashrc").read
+    end
   end
 end
