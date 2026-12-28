@@ -9,8 +9,17 @@ use std::{
     os::unix::process::{ExitStatusExt, parent_id},
     path::{Path, PathBuf},
     process::{Command, ExitCode, ExitStatus},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
+};
+
+use signal_hook::{
+    consts::{SIGHUP, SIGINT, SIGTERM},
+    flag,
 };
 
 use crate::{ancestry, notify};
@@ -40,6 +49,14 @@ pub fn run() -> ExitCode {
         return ExitCode::FAILURE;
     };
 
+    // Registered before the spawn, so a signal never orphans the real helper.
+    let stop = Arc::new(AtomicBool::new(false));
+    for signal in [SIGHUP, SIGINT, SIGTERM] {
+        if let Err(e) = flag::register(signal, Arc::clone(&stop)) {
+            eprintln!("yk-nudge: cannot handle signal {signal}: {e}");
+        }
+    }
+
     let mut child = match Command::new(&real).args(env::args_os().skip(1)).spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -49,6 +66,8 @@ pub fn run() -> ExitCode {
     };
 
     let shown_at = Instant::now() + delay();
+    // Looked up during the delay, so it does not hold the notice back.
+    let mut lookup = Some(thread::spawn(move || ancestry::describe(client)));
     let mut notifier = None;
     let status = loop {
         match child.try_wait() {
@@ -57,18 +76,24 @@ pub fn run() -> ExitCode {
             Err(_) => break child.wait().ok(),
         }
         // The stock helper keeps the key blinking after ssh is gone (Ctrl-C);
-        // stop it as soon as the client disappears.
-        if parent_id() != client {
+        // stop it as soon as the client disappears or the wrapper is told to.
+        if parent_id() != client || stop.load(Ordering::Relaxed) {
             let _ = child.kill();
             break child.wait().ok();
         }
-        if notifier.is_none() && Instant::now() >= shown_at {
-            notifier = Some(notify::show(&ancestry::describe(client)).ok());
+        if Instant::now() >= shown_at {
+            let done = lookup.take_if(|l| l.is_finished());
+            if let Some(prompt) = done.and_then(|l| l.join().ok()) {
+                match notify::show(&prompt) {
+                    Ok(n) => notifier = Some(n),
+                    Err(e) => eprintln!("yk-nudge: cannot show the notice: {e}"),
+                }
+            }
         }
         thread::sleep(Duration::from_millis(20));
     };
 
-    if let Some(Some(mut n)) = notifier {
+    if let Some(mut n) = notifier {
         let _ = n.kill();
         let _ = n.wait();
     }

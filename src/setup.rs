@@ -38,8 +38,13 @@ impl Shell {
                 .filter(|d| !d.is_empty())
                 .map_or_else(|| home.to_path_buf(), PathBuf::from)
                 .join(".zshrc"),
-            // macOS terminals start login shells, which read .bash_profile.
-            Self::Bash if cfg!(target_os = "macos") => home.join(".bash_profile"),
+            // macOS terminals start login shells, which read only the first of
+            // these that exists; creating an earlier one would hide the others.
+            Self::Bash if cfg!(target_os = "macos") => [".bash_profile", ".bash_login", ".profile"]
+                .iter()
+                .map(|f| home.join(f))
+                .find(|p| p.exists())
+                .unwrap_or_else(|| home.join(".bash_profile")),
             Self::Bash => home.join(".bashrc"),
             Self::Fish => home.join(".config/fish/conf.d/yk-nudge.fish"),
         }
@@ -296,6 +301,21 @@ mod tests {
         assert_eq!(shell_quote("/opt/homebrew/bin/x"), "/opt/homebrew/bin/x");
         assert_eq!(shell_quote("/Users/a b/x"), "'/Users/a b/x'");
         assert_eq!(shell_quote("/it's"), r"'/it'\''s'");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bash_uses_the_startup_file_that_is_already_read() {
+        let home = env::temp_dir().join(format!("yk-nudge-bash-{}", std::process::id()));
+        fs::create_dir_all(&home).unwrap();
+        assert_eq!(Shell::Bash.rc_file(&home), home.join(".bash_profile"));
+        fs::write(home.join(".profile"), "").unwrap();
+        assert_eq!(Shell::Bash.rc_file(&home), home.join(".profile"));
+        fs::write(home.join(".bash_profile"), "").unwrap();
+        assert_eq!(Shell::Bash.rc_file(&home), home.join(".bash_profile"));
+        fs::remove_file(home.join(".profile")).unwrap();
+        fs::remove_file(home.join(".bash_profile")).unwrap();
+        fs::remove_dir(&home).unwrap();
     }
 
     #[test]

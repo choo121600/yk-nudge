@@ -1,0 +1,97 @@
+//! Runs the wrapper against a fake ssh-sk-helper and a fake overlay.
+#![cfg(target_os = "macos")]
+
+use std::{
+    fs,
+    os::unix::{fs::PermissionsExt, process::CommandExt},
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    thread,
+    time::{Duration, Instant},
+};
+
+const BIN: &str = env!("CARGO_BIN_EXE_yk-nudge");
+
+/// A fresh directory with the fakes in it.
+fn sandbox(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    script(&dir.join("helper"), "sleep \"$HELPER_SECS\"\ncat\nexit 7\n");
+    script(
+        &dir.join("overlay"),
+        "echo \"$1\" >>\"$SHOWN\"\nexec sleep 30\n",
+    );
+    dir
+}
+
+fn script(path: &Path, body: &str) {
+    fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn command(dir: &Path) -> Command {
+    let mut c = Command::new(BIN);
+    c.env("YK_NUDGE_REAL_HELPER", dir.join("helper"))
+        .env("YK_NUDGE_OVERLAY", dir.join("overlay"))
+        .env("SHOWN", dir.join("shown"));
+    c
+}
+
+/// Runs the wrapper as ssh would; returns its output and whether a notice showed.
+fn sign(dir: &Path, helper_secs: &str) -> (Output, bool) {
+    let shown = dir.join("shown");
+    fs::write(&shown, "").unwrap();
+    let request = dir.join("request");
+    fs::write(&request, "request").unwrap();
+    let out = command(dir)
+        .arg0("yk-nudge-sk-helper")
+        .env("HELPER_SECS", helper_secs)
+        .env("YK_NUDGE_DELAY_MS", "300")
+        .stdin(fs::File::open(request).unwrap())
+        .output()
+        .unwrap();
+    let visible = !fs::read_to_string(shown).unwrap().is_empty();
+    (out, visible)
+}
+
+fn assert_passthrough(out: &Output) {
+    assert_eq!(out.status.code(), Some(7));
+    assert_eq!(out.stdout, b"request");
+}
+
+#[test]
+fn notice_shows_only_for_slow_requests() {
+    let dir = sandbox("slow");
+    let (out, visible) = sign(&dir, "3");
+    assert_passthrough(&out);
+    assert!(visible);
+
+    let (out, visible) = sign(&dir, "0");
+    assert_passthrough(&out);
+    assert!(!visible);
+}
+
+#[test]
+fn terminating_the_wrapper_stops_the_real_helper() {
+    let dir = sandbox("term");
+    let pid_file = dir.join("pid");
+    script(
+        &dir.join("helper"),
+        &format!("echo $$ >'{}'\nexec sleep 30\n", pid_file.display()),
+    );
+    let mut wrapper = command(&dir).arg0("yk-nudge-sk-helper").spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let helper = loop {
+        let pid = fs::read_to_string(&pid_file).unwrap_or_default();
+        if pid.ends_with('\n') {
+            break pid.trim().to_owned();
+        }
+        assert!(Instant::now() < deadline, "the helper did not start");
+        thread::sleep(Duration::from_millis(20));
+    };
+    let kill = |args: &[&str]| Command::new("kill").args(args).status().unwrap().success();
+    assert!(kill(&["-0", &helper]));
+    assert!(kill(&["-TERM", &wrapper.id().to_string()]));
+    wrapper.wait().unwrap();
+    assert!(!kill(&["-0", &helper]), "the real helper is still running");
+}

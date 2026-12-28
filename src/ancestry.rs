@@ -1,7 +1,7 @@
 //! Works out which user command caused the security key request by walking
 //! up from the ssh / ssh-keygen process that spawned the helper.
 
-use std::{path::PathBuf, process::Command};
+use std::{ops::Range, path::PathBuf, process::Command};
 
 const MAX_DEPTH: usize = 8;
 const SSH_TOOLS: &[&str] = &["ssh", "ssh-keygen", "ssh-add"];
@@ -36,13 +36,19 @@ pub fn describe(client_pid: u32) -> Prompt {
 
 /// `chain[0]` is the ssh tool; later entries are its ancestors.
 fn pick(chain: &[Proc]) -> Prompt {
-    let Some(client) = chain.first() else {
-        return Prompt {
-            headline: "ssh".into(),
-            detail: None,
-        };
-    };
-    for p in &chain[1..] {
+    let range = requesters(chain);
+    let detail = (range.start > 0).then(|| chain[0].command.clone());
+    Prompt {
+        headline: chain[range]
+            .last()
+            .map_or_else(|| "ssh".into(), |p| p.command.clone()),
+        detail,
+    }
+}
+
+/// The part of `chain` that asked for the key, outermost command last.
+fn requesters(chain: &[Proc]) -> Range<usize> {
+    for (i, p) in chain.iter().enumerate().skip(1) {
         if SSH_TOOLS.contains(&p.name.as_str()) {
             continue;
         }
@@ -52,15 +58,11 @@ fn pick(chain: &[Proc]) -> Prompt {
             }
             break; // interactive shell: the ssh tool itself is what the user typed
         }
-        return Prompt {
-            headline: p.command.clone(),
-            detail: Some(client.command.clone()),
-        };
+        // git runs parts of a command as further git processes.
+        let nested = chain[i..].iter().take_while(|p| p.name == "git").count();
+        return i..i + nested.max(1);
     }
-    Prompt {
-        headline: client.command.clone(),
-        detail: None,
-    }
+    0..chain.len().min(1)
 }
 
 fn inspect(pid: u32) -> Option<(u32, Proc)> {
@@ -154,6 +156,18 @@ mod tests {
             p("git", "git commit -m wip"),
         ];
         assert_eq!(pick(&chain).headline, "git commit -m wip");
+    }
+
+    #[test]
+    fn nested_git_is_named_by_the_command_the_user_ran() {
+        let chain = [
+            p("ssh", "ssh git@github.com git-upload-pack 'a/b.git'"),
+            p("git", "git fetch --update-head-ok"),
+            p("git", "git pull origin main"),
+            p("zsh", "-zsh"),
+        ];
+        assert_eq!(pick(&chain).headline, "git pull origin main");
+        assert_eq!(requesters(&chain), 1..3);
     }
 
     #[test]
