@@ -53,6 +53,22 @@ yk-nudge test 3             # show the notice for 3 seconds
 
 To remove, run `yk-nudge setup --undo`, then `brew uninstall yk-nudge`, `cargo uninstall yk-nudge` (plus `rm ~/.cargo/bin/yk-nudge-sk-helper`), or `make uninstall`, and on macOS delete `~/Library/Caches/yk-nudge`.
 
+## Approve a command with a touch
+
+`yk-nudge approve COMMAND` shows the command and the current folder, and exits 0 only after you touch your security key. It does not run the command. Any failure, including a timeout or a notice that cannot be shown, exits with another status. Call it from a coding agent's pre-command hook for commands that need a person's decision, such as `gh pr merge`.
+
+Name the key in `~/.config/yk-nudge/config.toml`, above any `[[folder]]`:
+
+```toml
+approval_key = "~/.ssh/id_ed25519_sk.pub"
+```
+
+```sh
+yk-nudge approve "gh pr merge 12" && echo approved
+```
+
+The key signs a fresh random challenge, and the signature must prove a touch. Mute rules do not apply. This stops mistakes, not a determined bypass: a program running as you can change the hook or the settings, and a hook sees only the command text, not what a script does.
+
 ## Settings app
 
 An optional window in `app/` (Tauri) checks the setup, sets it up or removes it, shows a test notice, and edits muted commands. It suggests common commands, and folders from `includeIf "gitdir:…"` in your global git config. It needs the `yk-nudge` command installed; signing and notices work without the app. It is not part of the releases yet. Build it with [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/):

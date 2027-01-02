@@ -144,7 +144,7 @@ fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
 
 #[tauri::command(async)]
 fn test_notice() -> Result<(), String> {
-    let notice = notify::show(&Prompt {
+    let notice = notify::show(notify::TOUCH, &Prompt {
         headline: "git push origin main".into(),
         detail: None,
     })

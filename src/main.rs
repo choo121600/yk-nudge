@@ -2,7 +2,7 @@ use std::{env, path::Path, process::ExitCode, thread, time::Duration};
 
 #[cfg(target_os = "macos")]
 use yk_nudge::launchd;
-use yk_nudge::{ancestry, config, helper, notify, setup};
+use yk_nudge::{ancestry, approve, config, helper, notify, setup};
 
 const USAGE: &str = "\
 usage:
@@ -13,6 +13,7 @@ usage:
   yk-nudge mute                            list muted commands
   yk-nudge mute [--in DIR] COMMAND...      no notice for COMMAND, e.g. `git commit` (only in DIR and below)
   yk-nudge unmute [--in DIR] COMMAND...    show the notice for COMMAND again
+  yk-nudge approve COMMAND                 exit 0 only after a key touch approves COMMAND
 
 `setup` points SSH_SK_HELPER at `yk-nudge-sk-helper`, a symlink to this binary.
 ssh and ssh-keygen then run yk-nudge whenever a FIDO key is used, and yk-nudge
@@ -29,7 +30,14 @@ fn main() -> ExitCode {
     }
 
     let args: Vec<String> = env::args().skip(1).collect();
+    // `approve` runs this program as its own helper. Told apart by the
+    // arguments too, so the variable alone cannot turn off `approve`.
+    let verbosity_only = args.iter().all(|a| a.starts_with("-v"));
+    if verbosity_only && approve::prompt().is_some() {
+        return helper::run();
+    }
     match args.first().map(String::as_str) {
+        Some("approve") if args.len() > 1 => approve_cmd(&args[1..].join(" ")),
         Some("setup") => setup_cmd(&args[1..]),
         Some("doctor") => doctor(),
         Some("mute") if args.len() == 1 => list_muted(),
@@ -42,6 +50,16 @@ fn main() -> ExitCode {
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn approve_cmd(command: &str) -> ExitCode {
+    match approve::approve(command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("yk-nudge: not approved: {e}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -187,7 +205,7 @@ fn test_overlay(secs: u64) -> ExitCode {
         headline: "git push origin main".into(),
         detail: Some("ssh git@github.com git-receive-pack 'example/repo.git'".into()),
     };
-    match notify::show(&prompt) {
+    match notify::show(notify::TOUCH, &prompt) {
         Ok(notice) => {
             thread::sleep(Duration::from_secs(secs));
             notice.close();

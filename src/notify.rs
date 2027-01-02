@@ -7,6 +7,9 @@ use std::process::{Child, Command, Stdio};
 
 use crate::ancestry::Prompt;
 
+/// Title of the notice for ordinary requests.
+pub const TOUCH: &str = "Touch your security key";
+
 /// A notice on screen.
 #[cfg(target_os = "macos")]
 pub struct Notice(Child);
@@ -20,10 +23,11 @@ impl Notice {
 }
 
 #[cfg(target_os = "macos")]
-pub fn show(prompt: &Prompt) -> io::Result<Notice> {
+pub fn show(title: &str, prompt: &Prompt) -> io::Result<Notice> {
     Command::new(overlay_path()?)
         .arg(&prompt.headline)
         .arg(prompt.detail.as_deref().unwrap_or(""))
+        .arg(title)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -171,13 +175,13 @@ fn notify(title: &str, text: &str, urgency: u8, expire_ms: i32) -> zbus::Result<
 /// Desktop notification. It expires after the key's own timeout in case the
 /// wrapper is killed before it can close it.
 #[cfg(target_os = "linux")]
-pub fn show(prompt: &Prompt) -> io::Result<Notice> {
+pub fn show(title: &str, prompt: &Prompt) -> io::Result<Notice> {
     let mut body = prompt.headline.clone();
     if let Some(d) = &prompt.detail {
         body.push('\n');
         body.push_str(d);
     }
-    notify("Touch your security key", &body, 2, 30_000).map_err(io::Error::other)
+    notify(title, &body, 2, 30_000).map_err(io::Error::other)
 }
 
 /// Shows a message that closes by itself and outlives this process.
